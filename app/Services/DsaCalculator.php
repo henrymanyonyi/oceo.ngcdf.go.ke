@@ -10,6 +10,8 @@ use App\Models\CostCategory;
 use App\Models\DsaRate;
 use App\Support\DsaPeriod;
 use App\Support\Money;
+use Database\Seeders\ReferenceDataSeeder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
@@ -48,6 +50,45 @@ class DsaCalculator
 
     public function __construct(private AppSettings $settings, private ActivityCosting $costing) {}
 
+    /**
+     * A cost type by its code, created from the reference list when an installation does not have it yet
+     * (a missing type would otherwise leave every participant it covers out of the budget without a word).
+     */
+    private function category(string $code): ?CostCategory
+    {
+        $existing = CostCategory::query()->where('code', $code)->first();
+        if ($existing) {
+            return $existing;
+        }
+
+        foreach (ReferenceDataSeeder::COST_TYPES as $i => [$name, $typeCode, $scope]) {
+            if ($typeCode === $code) {
+                return CostCategory::query()->firstOrCreate(['code' => $code], ['name' => $name, 'default_scope' => $scope, 'sort_order' => $i + 1]);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The standard rate for a scale in force on a date; where the rate table has no row for an approved scale
+     * (not yet seeded), the approved standard amount (DsaRate::STANDARD), so nobody is costed at zero.
+     */
+    private function rateFor(?string $grade, Carbon $on): ?DsaRate
+    {
+        $rate = DsaRate::lookup($grade, $on);
+        if ($rate) {
+            return $rate;
+        }
+
+        $normalised = DsaRate::normaliseGrade((string) $grade);
+        if ($normalised !== null && isset(DsaRate::STANDARD[$normalised]) && DsaRate::query()->standard()->where('job_grade', $normalised)->doesntExist()) {
+            return new DsaRate(['job_grade' => $normalised, 'amount' => DsaRate::STANDARD[$normalised]]);
+        }
+
+        return null;
+    }
+
     /** DSA applies when officers travel: the activity has a location in a county. */
     public function appliesTo(Activity $activity): bool
     {
@@ -70,7 +111,7 @@ class DsaCalculator
      */
     public function recalculate(Activity $activity): array
     {
-        $category = CostCategory::query()->where('code', self::CATEGORY_CODE)->first();
+        $category = $this->category(self::CATEGORY_CODE);
         if (! $category) {
             return ['The DSA cost category is missing from Settings.'];
         }
@@ -162,7 +203,7 @@ class DsaCalculator
      */
     private function externalPayments(Activity $activity, array &$warnings): void
     {
-        $category = CostCategory::query()->where('code', self::EXTERNAL_CATEGORY_CODE)->first();
+        $category = $this->category(self::EXTERNAL_CATEGORY_CODE);
 
         foreach ($activity->participants->where('is_external', true) as $participant) {
             $line = $category ? ActivityCost::query()
@@ -187,7 +228,7 @@ class DsaCalculator
             $rateId = null;
             if ($participant->rate_source === ActivityParticipant::RATE_DSA) {
                 $unit = RateUnit::forDsaBasis((string) $this->settings->get('dsa_basis'));
-                $rate = DsaRate::lookup($participant->job_grade, $activity->start_date);
+                $rate = $this->rateFor($participant->job_grade, $activity->start_date);
                 if (! $rate) {
                     $warnings[] = sprintf('No DSA rate for %s (scale %s).', $participant->displayName(), $participant->job_grade ?: 'not set');
 
