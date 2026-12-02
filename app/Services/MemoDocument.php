@@ -434,7 +434,7 @@ class MemoDocument
         $headcount = fn (string $key) => match ($key) {
             '~shared' => null,
             '~external' => $activity->participants->where('is_external', true)->count(),
-            default => $activity->participants->where('is_external', false)->filter(fn ($p) => ($p->department?->name ?? 'No department') === $key)->count(),
+            default => $activity->participants->where('is_external', false)->filter(fn ($p) => ($p->department?->name ?? 'No department') === $key)->sum(fn (ActivityParticipant $p) => $p->people()),
         };
 
         return collect($rows)

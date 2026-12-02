@@ -99,6 +99,7 @@
                                 </ul>
                             @endif
                             <p class="text-[12px] text-slate-500 mt-4 pt-4 border-t border-slate-100">The system writes the memo from what you entered, with Annex A (budget breakdown), Annex B (detailed budget) and Annex C (participant itinerary).</p>
+                            <x-memo.computation :activity="$a" />
                         </x-ui.card>
 
                         <x-ui.card title="Supporting documents" icon="fa-paperclip" :count="$a->documents->count()" class="lg:col-span-2" padded>

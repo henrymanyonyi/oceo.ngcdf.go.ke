@@ -75,6 +75,7 @@
                     @endforeach
                 </ul>
             @endif
+            <x-memo.computation :activity="$a" />
         </x-ui.card>
     @endif
 
