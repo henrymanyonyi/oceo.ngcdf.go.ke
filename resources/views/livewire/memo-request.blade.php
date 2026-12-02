@@ -219,6 +219,7 @@
                                     </ul>
                                 @endif
                                 <p class="text-[12px] text-slate-500 mt-4 pt-4 border-t border-slate-100">The system writes the memo in the Board's format from what you entered.</p>
+                                <x-memo.computation :activity="$memo" />
                             </x-ui.card>
                             <x-ui.card title="Supporting documents" icon="fa-paperclip" :count="$memo->documents->count()" class="lg:col-span-2" padded>
                                 <div class="space-y-1.5 mb-3">

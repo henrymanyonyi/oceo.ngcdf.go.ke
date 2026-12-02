@@ -48,8 +48,8 @@ it('takes a Head of Department\'s memo to the CEO only through the Assistant or 
     $this->lifecycle->decide($memo->fresh(), DecisionType::Approved, null, $this->ceo);
 
     expect($memo->fresh()->status)->toBe(ActivityStatus::Approved)
-        ->and(array_keys(signaturesOf($memo)))->toBe(['Prepared by', 'Reviewed by', 'Validated by', 'Approved by'])
-        ->and(signaturesOf($memo)['Validated by']['name'])->toBe($this->cos->name);
+        ->and(array_keys(signaturesOf($memo)))->toBe(['Prepared by', 'Reviewed and Validated by', 'Approved by'])
+        ->and(signaturesOf($memo)['Reviewed and Validated by']['name'])->toBe($this->cos->name);
 });
 
 it('sends a corrected memo back to the reviewer who returned it', function () {
@@ -61,7 +61,7 @@ it('sends a corrected memo back to the reviewer who returned it', function () {
     expect($memo->fresh()->review_office)->toBe(ReviewOffice::AssistantChiefOfStaff);
 
     $this->lifecycle->forward($memo->fresh(), $this->acos);
-    expect(signaturesOf($memo)['Reviewed by']['name'])->toBe($this->acos->name);
+    expect(signaturesOf($memo)['Reviewed and Validated by']['name'])->toBe($this->acos->name);
 });
 
 it('routes the Assistant\'s memos through the Chief of Staff whenever Settings say so', function () {

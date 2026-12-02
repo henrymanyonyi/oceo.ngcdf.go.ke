@@ -184,7 +184,7 @@ it('leaves out the review signatures on a memo sent directly to the CEO', functi
     $other = departmentMemo($this->hod, ['title' => 'Another memo']);
     $this->lifecycle->submitForReview($other, $this->hod, ReviewOffice::ChiefOfStaff);
     expect(collect(app(MemoDocument::class)->data($other->fresh())['signatures'])->pluck('label')->all())
-        ->toBe(['Prepared by', 'Reviewed by', 'Validated by', 'Approved by']);
+        ->toBe(['Prepared by', 'Reviewed and Validated by', 'Approved by']);
 });
 
 it('blocks a direct submission that is not ready for the CEO', function () {
