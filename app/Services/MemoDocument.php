@@ -316,10 +316,10 @@ class MemoDocument
             ?? ($preparer?->isMemoOriginator() ? $preparer->signingDesignation() : null);
 
         // Sent directly to the CEO: nobody reviews or validates it, so the block is left out. Otherwise one block,
-        // "Validated & Reviewed By", signed for the Office of the CEO, in place of the separate ACOS and COS blocks (2 December 2026).
+        // "Reviewed & Validated By", signed for the Office of the CEO, in place of the separate ACOS and COS blocks (2 December 2026).
         $reviewer = $cos ?? $acos;
         $review = $activity->isDirectToCeo() ? [] : [
-            ['action' => SigningAction::Validated, 'fallback' => SigningAction::Reviewed, 'label' => 'Validated & Reviewed By', 'name' => $reviewer?->user?->name, 'designation' => 'Office of the CEO', 'keep_designation' => true, 'date' => $reviewer?->created_at],
+            ['action' => SigningAction::Validated, 'fallback' => SigningAction::Reviewed, 'label' => 'Reviewed & Validated By', 'name' => $reviewer?->user?->name, 'designation' => 'Office of the CEO', 'keep_designation' => true, 'date' => $reviewer?->created_at],
         ];
 
         // A decision the CEO gave outside the system and the Office recorded: the CEO's name and
