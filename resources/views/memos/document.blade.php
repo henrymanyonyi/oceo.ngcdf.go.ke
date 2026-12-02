@@ -73,8 +73,6 @@
         table.grid .mid { text-align: center; }
         table.grid tr.total td { font-weight: bold; }
         table.duration { width: 100%; } /* the same width as the budget table below it */
-        .keep { page-break-inside: avoid; }
-        table.grand tr.total td { font-size: 11pt; }
         .note { font-size: 9.5pt; }
     </style>
 </head>
@@ -175,19 +173,6 @@
             </table>
     </div>
     @endif
-
-        {{-- Grand total of the whole budget, before the participants --}}
-        <div class="keep">
-        <div class="title" style="margin: 6pt 0 4pt;">GRAND TOTAL BUDGET</div>
-        <table class="grid grand">
-            <tbody>
-                @foreach ($grandTotal as $c)
-                    <tr><td>{{ $upper($c['label']) }}</td><td class="num" style="width: 110pt">{{ $kes($c['amount']) }}</td></tr>
-                @endforeach
-                <tr class="total"><td>GRAND TOTAL (KSHS)</td><td class="num" style="width: 110pt">{{ $kes($total) }}</td></tr>
-            </tbody>
-        </table>
-        </div>
     </div>
 
     {{-- ── Participants ──────────────────────────────────────────── --}}
