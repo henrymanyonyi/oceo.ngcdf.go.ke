@@ -518,8 +518,34 @@ class MemoDocument
                 'sort' => $group->first()['sort'],
             ])
             ->sortBy([fn ($a, $b) => $a['sort'] <=> $b['sort'], fn ($a, $b) => strcmp($a['category'], $b['category'])])
-            ->map(fn (array $r) => collect($r)->except('sort')->all())
+            ->map(fn (array $r) => $this->reconciled(collect($r)->except('sort')->all()))
             ->values()->all();
+    }
+
+    /**
+     * Makes a row read true: PAX × DAYS × RATE must equal AMOUNT, so the table adds up to the
+     * total for groups, external participants, fixed costs and adjusted lines. When they differ the
+     * rate is the amount shared across pax and days (the effective rate); when that does not divide
+     * to the cent, the rate is left blank rather than showing a figure that does not multiply out.
+     *
+     * @param  array{item: string, category: string, scale: string, pax: ?int, days: ?string, rate: ?int, amount: int}  $row
+     * @return array{item: string, category: string, scale: string, pax: ?int, days: ?string, rate: ?int, amount: int}
+     */
+    private function reconciled(array $row): array
+    {
+        if ($row['rate'] === null) {
+            return $row;
+        }
+
+        $pax = $row['pax'] ?? 1;
+        $days = $row['days'] === null ? 1 : (str_starts_with((string) $row['days'], 'once') ? 1 : (int) $row['days']);
+        $factor = max(1, $pax) * max(1, $days);
+
+        if ($row['amount'] !== $row['rate'] * $factor) {
+            $row['rate'] = $row['amount'] % $factor === 0 ? intdiv($row['amount'], $factor) : null;
+        }
+
+        return $row;
     }
 
     /**
