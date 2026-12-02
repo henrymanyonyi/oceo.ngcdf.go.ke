@@ -74,6 +74,8 @@
         table.grid tr.total td { font-weight: bold; }
         table.people { width: 70%; }
         table.duration { width: 100%; } /* the same width as the budget table below it */
+        table.grand { page-break-inside: avoid; }
+        table.grand tr.total td { font-size: 11pt; }
         .note { font-size: 9.5pt; }
     </style>
 </head>
@@ -169,11 +171,22 @@
                             <td class="num">{{ $kes($r['amount']) }}</td>
                         </tr>
                     @endforeach
-                    <tr class="total"><td colspan="5">Total, included in the budget above</td><td class="num">{{ $kes(collect($externalPayments)->sum('amount')) }}</td></tr>
+                    <tr class="total"><td colspan="5">Total</td><td class="num">{{ $kes(collect($externalPayments)->sum('amount')) }}</td></tr>
                 </tbody>
             </table>
     </div>
     @endif
+
+        {{-- Grand total of the whole budget, before the participants --}}
+        <div class="title" style="margin: 6pt 0 4pt;">GRAND TOTAL BUDGET</div>
+        <table class="grid grand">
+            <tbody>
+                @foreach ($byCategory as $c)
+                    <tr><td>{{ $upper($c['label']) }}</td><td class="num" style="width: 110pt">{{ $kes($c['amount']) }}</td></tr>
+                @endforeach
+                <tr class="total"><td>GRAND TOTAL (KSHS)</td><td class="num" style="width: 110pt">{{ $kes($total) }}</td></tr>
+            </tbody>
+        </table>
     </div>
 
     {{-- ── Participants ──────────────────────────────────────────── --}}
