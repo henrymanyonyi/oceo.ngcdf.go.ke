@@ -155,6 +155,13 @@ class MemoDocument
      */
     public function data(Activity $activity): array
     {
+        // While the memo is still with the department, bring the computed lines (officers, groups, external payments)
+        // up to date first, so a participant or rate added since the last save is in the budget, never a zero.
+        if ($activity->status->isWithDepartment()) {
+            $this->dsa->recalculate($activity);
+            $activity->unsetRelation('participants')->unsetRelation('costs');
+        }
+
         $activity->loadMissing([
             'organisingDepartment', 'budgetLine', 'locations.county', 'locations.constituency', 'locations.region',
             'participants.staff', 'participants.designation', 'participants.department', 'participants.releases', 'participants.costs',
@@ -566,6 +573,12 @@ class MemoDocument
                 $unit = $p->rate_unit ?? RateUnit::Night;
                 $units = $line?->quantity !== null ? (int) $line->quantity : $unit->units($period);
 
+                // No computed line yet: work it out from the rate set for this participant, the same way DsaCalculator does.
+                $rateCents = $line?->unit_rate !== null ? Money::toCents($line->unit_rate) : ($p->rate_source === ActivityParticipant::RATE_DSA
+                    ? ($rate = DsaRate::lookup($p->job_grade, $activity->start_date)) ? Money::toCents($rate->amount) : 0
+                    : Money::toCents($p->rate_amount));
+                $amount = $line ? Money::toCents($line->estimated_amount) : $rateCents * $units;
+
                 return [
                     'name' => $p->displayName(),
                     'designation' => (string) ($p->external_designation ?: $p->external_organisation),
@@ -573,9 +586,9 @@ class MemoDocument
                     'to' => $p->endOn($activity),
                     'days' => $period->days,
                     'nights' => $period->nights(),
-                    'rate' => ($line?->unit_rate !== null ? Money::format(Money::toCents($line->unit_rate)) : '').' '.strtolower($unit->label()).($p->rate_source === ActivityParticipant::RATE_DSA ? ' (DSA scale '.$p->job_grade.')' : ''),
+                    'rate' => ($rateCents > 0 ? Money::format($rateCents) : '').' '.strtolower($unit->label()).($p->rate_source === ActivityParticipant::RATE_DSA ? ' (DSA scale '.$p->job_grade.')' : ''),
                     'units' => $unit === RateUnit::Once ? 'once' : $units.' '.$unit->plural($units),
-                    'amount' => $line ? Money::toCents($line->estimated_amount) : 0,
+                    'amount' => $amount,
                 ];
             })->values()->all();
     }
