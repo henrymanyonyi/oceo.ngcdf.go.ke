@@ -48,7 +48,13 @@ class MemoDocument
      */
     public function issues(Activity $activity): array
     {
-        $activity->loadMissing(['locations.county', 'participants.staff', 'costs', 'budgetLine']);
+        // Bring the computed lines up to date first, so what is checked is what the memo will print.
+        if ($activity->status->isWithDepartment()) {
+            $this->dsa->recalculate($activity);
+            $activity->unsetRelation('participants')->unsetRelation('costs');
+        }
+
+        $activity->loadMissing(['locations.county', 'participants.staff', 'costs.category', 'costs.participant.staff', 'budgetLine']);
         $issues = [];
         $add = function (string $message, bool $blocking, bool $forHead = false) use (&$issues): void {
             $issues[] = ['message' => $message, 'blocking' => $blocking, 'for_head' => $forHead];
@@ -120,6 +126,16 @@ class MemoDocument
                     $grade = DsaRate::gradeFor($p->job_grade ?? $p->staff?->job_grade, $p->staff?->employment_type);
                     $add("No DSA rate was found for {$p->displayName()} (job grade ".($grade ?: 'not set').'), so no DSA is included for them.', false);
                 }
+            }
+        }
+
+        // Every external participant must be in the budget: a payment rate, and the line computed from it.
+        $paidLines = $activity->costs->where('is_computed', true)->pluck('activity_participant_id')->all();
+        foreach ($activity->participants->where('is_external', true) as $p) {
+            if (! $p->hasPaymentRate()) {
+                $add("{$p->displayName()} (external) has no payment rate, so nothing is included in the budget for them. Set a rate, or confirm they are not paid.", false);
+            } elseif (! in_array($p->id, $paidLines, true)) {
+                $add("{$p->displayName()}'s payment could not be worked out, so it is not in the budget. Check their rate and days.", true);
             }
         }
 
