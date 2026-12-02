@@ -55,15 +55,15 @@
         .annex { page-break-before: always; }
         .annex .title { font-weight: bold; }
         .annex .heading { font-weight: bold; text-decoration: underline; margin-bottom: 4pt; }
-        table.grid { width: 100%; border-collapse: collapse; margin: 2pt 0 12pt; font-size: 10.5pt; }
-        table.grid th, table.grid td { border: 1pt solid #000; padding: 2pt 4pt; vertical-align: top; }
-        table.grid th { text-align: left; font-weight: bold; }
+        table.grid { width: 100%; border-collapse: collapse; margin: 2pt 0 12pt; font-size: 9pt; table-layout: fixed; }
+        table.grid th, table.grid td { border: 1pt solid #000; padding: 2pt 3pt; vertical-align: top; word-wrap: break-word; overflow-wrap: break-word; }
+        table.grid th { text-align: left; font-weight: bold; font-size: 8pt; }
         table.grid thead { display: table-header-group; }
         table.grid tr { page-break-inside: avoid; }
-        table.grid .num { text-align: right; white-space: nowrap; }
-        table.grid .mid { text-align: center; white-space: nowrap; }
+        table.grid .num { text-align: right; }
+        table.grid .mid { text-align: center; }
         table.grid tr.total td { font-weight: bold; }
-        table.people { width: 70%; }
+        table.people { width: 70%; table-layout: auto; }
         table.duration { width: 100%; } /* the same width as the budget table below it */
         .note { font-size: 9.5pt; }
     </style>
@@ -122,6 +122,7 @@
 
         <div class="title">BUDGET</div>
         <table class="grid">
+            <colgroup><col style="width: 118pt"><col style="width: 104pt"><col style="width: 32pt"><col style="width: 28pt"><col style="width: 44pt"><col style="width: 58pt"><col style="width: 84pt"></colgroup>
             <thead>
                 <tr><th>ITEM DESCRIPTION</th><th>CATEGORIES</th><th class="mid">SCALE</th><th class="mid">PAX</th><th class="mid">{{ $nightsBasis ? 'NIGHTS' : 'DAYS' }}</th><th class="num">RATE</th><th class="num">AMOUNT (KSHS)</th></tr>
             </thead>
@@ -167,6 +168,7 @@
         @if ($externalPayments !== [])
             <div class="title" style="margin: 4pt 0 8pt;">External participants: payments</div>
             <table class="grid">
+                <colgroup><col style="width: 22pt"><col style="width: 66pt"><col style="width: 62pt"><col style="width: 58pt"><col style="width: 40pt"><col style="width: 100pt"><col style="width: 44pt"><col style="width: 76pt"></colgroup>
                 <thead><tr><th class="num">No.</th><th>Name</th><th>Designation</th><th>Dates</th><th class="mid">DAYS / NIGHTS</th><th>RATE</th><th class="mid">PAID FOR</th><th class="num">AMOUNT (KSHS)</th></tr></thead>
                 <tbody>
                     @foreach ($externalPayments as $i => $r)
