@@ -14,7 +14,7 @@
     <x-slot:actions>
         <a href="{{ $a ? route('memos.show', $a) : route('memos.index') }}" wire:navigate class="{{ Ui::BTN_NEUTRAL }}"><i class="fa-solid fa-arrow-left text-xs"></i>{{ $a ? 'Memo page' : 'Memos' }}</a>
         @if ($a)
-            <a href="{{ route('memos.document', $a) }}" target="_blank" rel="noopener" class="{{ Ui::BTN_NEUTRAL }}"><i class="fa-solid fa-file-pdf text-xs text-red-600"></i>Preview memo</a>
+            <a href="{{ route('memos.document', $a) }}" target="_blank" onclick="this.href = this.href.split('?')[0] + '?t=' + Date.now()" rel="noopener" class="{{ Ui::BTN_NEUTRAL }}"><i class="fa-solid fa-file-pdf text-xs text-red-600"></i>Preview memo</a>
         @endif
     </x-slot:actions>
 
@@ -28,7 +28,7 @@
                             <div><dt class="text-[11px] text-slate-400">Team</dt><dd class="text-[14px] font-bold text-slate-800 font-numeric">{{ $a->participants->sum(fn ($p) => $p->people()) }}</dd></div>
                             <div class="col-span-2"><dt class="text-[11px] text-slate-400">Planned cost</dt><dd class="text-[16px] font-bold text-emerald-700 font-numeric"><span class="text-[10px] text-slate-400 mr-0.5">KES</span>{{ Money::format(Money::toCents($a->estimated_total)) }}</dd></div>
                         </dl>
-                        <a href="{{ route('memos.document', $a) }}" target="_blank" rel="noopener" class="{{ Ui::BTN_TINT }} w-full justify-center"><i class="fa-solid fa-file-pdf text-[10px]"></i>Preview the generated memo</a>
+                        <a href="{{ route('memos.document', $a) }}" target="_blank" onclick="this.href = this.href.split('?')[0] + '?t=' + Date.now()" rel="noopener" class="{{ Ui::BTN_TINT }} w-full justify-center"><i class="fa-solid fa-file-pdf text-[10px]"></i>Preview the generated memo</a>
                     </div>
                 @else
                     <p class="px-1 text-[12px] text-slate-400 leading-relaxed"><i class="fa-solid fa-circle-info mr-1"></i>Steps 3 to 6 open once you save the draft in step 2.</p>
@@ -135,7 +135,7 @@
                                 @endif
                             </p>
                         </div>
-                        <a href="{{ route('memos.document', $a) }}" target="_blank" rel="noopener" class="{{ Ui::BTN_NEUTRAL }}"><i class="fa-solid fa-file-pdf text-xs text-red-600"></i>Preview memo</a>
+                        <a href="{{ route('memos.document', $a) }}" target="_blank" onclick="this.href = this.href.split('?')[0] + '?t=' + Date.now()" rel="noopener" class="{{ Ui::BTN_NEUTRAL }}"><i class="fa-solid fa-file-pdf text-xs text-red-600"></i>Preview memo</a>
                         @if ($withHod)
                             <a href="{{ route('memos.show', $a) }}" wire:navigate class="{{ Ui::BTN_PRIMARY }}"><i class="fa-solid fa-share text-xs"></i>Forward on the memo page</a>
                         @else

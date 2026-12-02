@@ -146,6 +146,12 @@ class BudgetPosition
      */
     public function forActivity(Activity $activity): array
     {
+        // The stored total can lag behind the cost lines (a group or external participant costed since); bring it in
+        // line first so this position, the pending figures and the memo itself all add up to the same budget.
+        if (! $activity->status->isApprovedOrLater()) {
+            app(ActivityCosting::class)->refresh($activity);
+        }
+
         $fy = FinancialYear::for($activity->start_date);
         // The memo's own unit: its region's workplan, or its department's own budget.
         $row = $activity->originating_region_id

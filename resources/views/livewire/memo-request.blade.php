@@ -55,7 +55,7 @@
                                 <div><dt class="text-[11px] text-slate-400">Team</dt><dd class="text-[14px] font-bold text-slate-800 font-numeric">{{ $memo->participants->sum(fn ($p) => $p->people()) }}</dd></div>
                                 <div class="col-span-2"><dt class="text-[11px] text-slate-400">Planned cost</dt><dd class="text-[16px] font-bold text-emerald-700 font-numeric"><span class="text-[10px] text-slate-400 mr-0.5">KES</span>{{ Money::format($memo->costs->sum(fn ($c) => Money::toCents($c->estimated_amount))) }}</dd></div>
                             </dl>
-                            <a href="{{ route('memo-request.preview', $token) }}" target="_blank" rel="noopener" class="{{ Ui::BTN_TINT }} w-full justify-center"><i class="fa-solid fa-file-pdf text-[10px]"></i>Preview the memo</a>
+                            <a href="{{ route('memo-request.preview', $token) }}" target="_blank" onclick="this.href = this.href.split('?')[0] + '?t=' + Date.now()" rel="noopener" class="{{ Ui::BTN_TINT }} w-full justify-center"><i class="fa-solid fa-file-pdf text-[10px]"></i>Preview the memo</a>
                         </div>
                     @else
                         <p class="px-1 text-[12px] text-slate-400 leading-relaxed"><i class="fa-solid fa-circle-info mr-1"></i>Steps 3 to 5 open once you save the draft in step 2.</p>
@@ -247,7 +247,7 @@
                                         <p class="text-[14px] font-bold text-slate-800">{{ $blocking->isEmpty() ? 'Everything needed is in place.' : $blocking->count().' '.Str::plural('item', $blocking->count()).' still needed before you can submit.' }}</p>
                                         <p class="text-[12px] text-slate-500">Your Head of Department reviews it and sends it on, returns it to you with comments, or declines it.</p>
                                     </div>
-                                    <a href="{{ route('memo-request.preview', $token) }}" target="_blank" rel="noopener" class="{{ Ui::BTN_NEUTRAL }}"><i class="fa-solid fa-file-pdf text-xs text-red-600"></i>Preview the memo</a>
+                                    <a href="{{ route('memo-request.preview', $token) }}" target="_blank" onclick="this.href = this.href.split('?')[0] + '?t=' + Date.now()" rel="noopener" class="{{ Ui::BTN_NEUTRAL }}"><i class="fa-solid fa-file-pdf text-xs text-red-600"></i>Preview the memo</a>
                                     <button type="button" wire:click="$set('confirmSubmit', true)" class="{{ Ui::BTN_PRIMARY }}" @disabled($blocking->isNotEmpty())><i class="fa-solid fa-paper-plane text-xs"></i>Submit to the Head of Department</button>
                                 </div>
                             @endif

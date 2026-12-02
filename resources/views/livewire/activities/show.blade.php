@@ -39,7 +39,7 @@
 
     <x-slot:actions>
         <a href="{{ route('activities.index') }}" wire:navigate class="{{ Ui::BTN_NEUTRAL }}"><i class="fa-solid fa-arrow-left text-xs"></i>Register</a>
-        <a href="{{ route('memos.document', $a) }}" target="_blank" rel="noopener" class="{{ Ui::BTN_NEUTRAL }}" title="The memo with Annex A budget breakdown, Annex B detailed budget and Annex C itinerary"><i class="fa-solid fa-file-pdf text-xs text-red-600"></i>Memo and annexes</a>
+        <a href="{{ route('memos.document', $a) }}" target="_blank" onclick="this.href = this.href.split('?')[0] + '?t=' + Date.now()" rel="noopener" class="{{ Ui::BTN_NEUTRAL }}" title="The memo with Annex A budget breakdown, Annex B detailed budget and Annex C itinerary"><i class="fa-solid fa-file-pdf text-xs text-red-600"></i>Memo and annexes</a>
 
         @if ($editable)
             <a href="{{ route('activities.edit', $a) }}" wire:navigate class="{{ Ui::BTN_NEUTRAL }}"><i class="fa-solid fa-pen text-xs"></i>Edit</a>
@@ -525,7 +525,7 @@
         @if (count($conflicts))<p class="text-[13px] text-red-600"><i class="fa-solid fa-triangle-exclamation mr-1"></i>{{ count($conflicts) }} participant(s) overlap another approved activity.</p>@endif
         @if ($decision === 'approved')
             <x-memo.budget-position :position="$budget" />
-            <p class="text-[12px] text-slate-500"><a href="{{ route('memos.document', $a) }}" target="_blank" rel="noopener" class="font-semibold text-emerald-700 hover:underline">Open the memo and annexes</a> to read the itinerary, detailed budget and budget breakdown.</p>
+            <p class="text-[12px] text-slate-500"><a href="{{ route('memos.document', $a) }}" target="_blank" onclick="this.href = this.href.split('?')[0] + '?t=' + Date.now()" rel="noopener" class="font-semibold text-emerald-700 hover:underline">Open the memo and annexes</a> to read the itinerary, detailed budget and budget breakdown.</p>
         @endif
         <x-ui.field :label="$decision === 'approved' ? 'Comment (optional)' : 'Directive / comment'" for="comment" error="comment" :required="$decision !== 'approved'">
             <textarea id="comment" wire:model="comment" rows="3" class="{{ Ui::CONTROL }}"></textarea>
