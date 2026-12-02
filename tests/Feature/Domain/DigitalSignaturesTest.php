@@ -183,10 +183,10 @@ describe('signing a memo', function () {
 
         $blocks = collect(app(MemoDocument::class)->data($memo->fresh())['signatures'])->keyBy('label');
         expect($blocks['Prepared by']['signed'])->valid->toBeTrue()->image->toStartWith('data:image/png;base64,')
-            ->and($blocks['Reviewed and Validated by'])->name->toBe($this->acos->name)->designation->toBe('Office of the CEO')
+            ->and($blocks['Validated & Reviewed By'])->name->toBe($this->acos->name)->designation->toBe('Office of the CEO')
             ->and($blocks['Approved by']['name'])->toBe($this->ceo->name)
             ->and($blocks['Approved by']['signed']['valid'])->toBeTrue()
-            ->and($blocks['Reviewed and Validated by']['signed']['valid'])->toBeTrue();
+            ->and($blocks['Validated & Reviewed By']['signed']['valid'])->toBeTrue();
 
         // The generated PDF carries the verification codes.
         $this->actingAs($this->ceo)->get(route('memos.document', $memo))->assertOk();

@@ -21,7 +21,7 @@
     </x-slot:pills>
     <x-slot:actions>
         <a href="{{ route('memos.index') }}" wire:navigate class="{{ Ui::BTN_NEUTRAL }}"><i class="fa-solid fa-arrow-left text-xs"></i>Memos</a>
-        <a href="{{ route('memos.document', $a) }}" target="_blank" rel="noopener" class="{{ Ui::BTN_NEUTRAL }}"><i class="fa-solid fa-file-pdf text-xs text-red-600"></i>Preview memo</a>
+        <a href="{{ route('memos.document', $a) }}" target="_blank" onclick="this.href = this.href.split('?')[0] + '?t=' + Date.now()" rel="noopener" class="{{ Ui::BTN_NEUTRAL }}"><i class="fa-solid fa-file-pdf text-xs text-red-600"></i>Preview memo</a>
         @if ($editable)
             @if ($canDiscard)
                 <button type="button" wire:click="$set('showDiscard', true)" class="{{ Ui::BTN_NEUTRAL }} hover:!text-red-600"><i class="fa-solid fa-trash text-xs"></i>Discard draft</button>

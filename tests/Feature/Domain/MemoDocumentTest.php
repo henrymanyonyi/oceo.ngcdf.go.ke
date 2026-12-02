@@ -101,7 +101,7 @@ it('fills the signature blocks from the audit trail as the memo moves on', funct
     $signatures = collect($this->memoDocument->data($this->memo->fresh())['signatures'])->keyBy('label');
 
     expect($signatures['Prepared by'])->name->toBe($this->hod->name)->designation->toBe('Head of Department, ICT')
-        ->and($signatures['Reviewed and Validated by'])->name->toBe($cos->name)->designation->toBe('Office of the CEO')
+        ->and($signatures['Validated & Reviewed By'])->name->toBe($cos->name)->designation->toBe('Office of the CEO')
         ->and($signatures['Approved by']['name'])->toBe($ceo->name)
         ->and($signatures['Approved by']['date'])->not->toBeNull();
 });

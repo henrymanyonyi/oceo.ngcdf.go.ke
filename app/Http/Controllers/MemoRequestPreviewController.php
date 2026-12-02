@@ -23,7 +23,10 @@ class MemoRequestPreviewController extends Controller
         $log->log(AccessLogger::PRINT, $activity, ['document' => 'activity_memo', 'memo_request' => $link->id], email: $link->recipient_email);
 
         $response = $memo->pdf($activity)->stream($memo->filename($activity));
-        $response->headers->set('Cache-Control', 'no-store, private');
+        // Built fresh from the saved memo on every request; never kept by the browser or a proxy.
+        $response->headers->set('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0, private');
+        $response->headers->set('Pragma', 'no-cache');
+        $response->headers->set('Expires', '0');
 
         return $response;
     }
