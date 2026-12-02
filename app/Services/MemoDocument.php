@@ -188,6 +188,7 @@ class MemoDocument
             'signatures' => $this->signatures($activity, $submittedAt),
             'total' => $total,
             'byCategory' => $this->byCategory($lines, $total),
+            'grandTotal' => $this->grandTotal($activity, $lines, $total),
             'byDepartment' => $this->byDepartment($activity, $lines, $total),
             'detailed' => $this->detailedBudget($activity, $lines),
             'itinerary' => $this->itinerary($activity),
@@ -414,6 +415,39 @@ class MemoDocument
             ->sortBy('sort')
             ->map(fn (array $r) => ['label' => $r['label'], 'amount' => $r['amount'], 'share' => $this->share($r['amount'], $total)])
             ->values()->all();
+    }
+
+    /**
+     * The grand total as the sum of every part of the budget: officers' DSA, grouped participants, external
+     * participants' payments, then each other cost type (travel, venue and so on). Every line lands in exactly
+     * one part, and any difference to the total is shown as its own row, so the parts always add up.
+     *
+     * @param  Collection<int, ActivityCost>  $lines
+     * @return list<array{label: string, amount: int}>
+     */
+    private function grandTotal(Activity $activity, Collection $lines, int $total): array
+    {
+        $people = $activity->participants->keyBy('id');
+        $parts = [];
+
+        foreach ($lines as $line) {
+            $person = $line->activity_participant_id ? $people->get($line->activity_participant_id) : null;
+            $label = match (true) {
+                $person?->is_external => 'External participants',
+                $person?->isGroup() => 'Grouped participants',
+                $person !== null && $line->is_computed => 'Officers (DSA)',
+                default => (string) ($line->category?->name ?: 'Other costs'),
+            };
+            $parts[$label] = ($parts[$label] ?? 0) + Money::toCents($line->estimated_amount);
+        }
+
+        $rows = collect($parts)->map(fn (int $amount, string $label) => ['label' => $label, 'amount' => $amount])->values()->all();
+        $difference = $total - array_sum(array_column($rows, 'amount'));
+        if ($difference !== 0) {
+            $rows[] = ['label' => 'Other', 'amount' => $difference];
+        }
+
+        return $rows;
     }
 
     /**
