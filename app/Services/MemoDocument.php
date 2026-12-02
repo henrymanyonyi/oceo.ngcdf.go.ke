@@ -315,10 +315,11 @@ class MemoDocument
         $hodDesignation = $activity->signedDesignation()
             ?? ($preparer?->isMemoOriginator() ? $preparer->signingDesignation() : null);
 
-        // Sent directly to the CEO: nobody reviews or validates it, so those blocks are left out.
+        // Sent directly to the CEO: nobody reviews or validates it, so the block is left out. Otherwise one block,
+        // "Reviewed and Validated by Office of the CEO", in place of the separate ACOS and COS blocks (2 December 2026).
+        $reviewer = $cos ?? $acos;
         $review = $activity->isDirectToCeo() ? [] : [
-            ['action' => SigningAction::Reviewed, 'label' => 'Reviewed by', 'name' => $acos?->user?->name, 'designation' => User::ROLES[User::ROLE_ASSISTANT_CHIEF_OF_STAFF], 'date' => $acos?->created_at],
-            ['action' => SigningAction::Validated, 'label' => 'Validated by', 'name' => $cos?->user?->name, 'designation' => User::ROLES[User::ROLE_CHIEF_OF_STAFF], 'date' => $cos?->created_at],
+            ['action' => SigningAction::Validated, 'fallback' => SigningAction::Reviewed, 'label' => 'Reviewed and Validated by', 'name' => $reviewer?->user?->name, 'designation' => 'Office of the CEO', 'keep_designation' => true, 'date' => $reviewer?->created_at],
         ];
 
         // A decision the CEO gave outside the system and the Office recorded: the CEO's name and
@@ -363,7 +364,8 @@ class MemoDocument
         $hash = $this->signing->fingerprint($activity);
 
         return array_map(function (array $block) use ($activity, $hash) {
-            $signed = $this->signing->latest($activity, $block['action'], $hash);
+            $signed = $this->signing->latest($activity, $block['action'], $hash)
+                ?? (isset($block['fallback']) ? $this->signing->latest($activity, $block['fallback'], $hash) : null);
             if (! $signed) {
                 return $block + ['signed' => null];
             }
@@ -381,7 +383,7 @@ class MemoDocument
             return array_merge($block, [
                 // The block shows who actually signed, from the signing record, never from the request.
                 'name' => $event->signer_name,
-                'designation' => $block['action'] === SigningAction::Prepared && $activity->isPreparedOnBehalf() ? $block['designation'] : ($event->designation ?: $block['designation']),
+                'designation' => ($block['keep_designation'] ?? false) || ($block['action'] === SigningAction::Prepared && $activity->isPreparedOnBehalf()) ? $block['designation'] : ($event->designation ?: $block['designation']),
                 'date' => $event->signed_at,
                 'signed' => ['valid' => $signed['valid'], 'image' => $image, 'code' => $event->verification_code, 'at' => $event->signed_at],
             ]);
@@ -571,7 +573,7 @@ class MemoDocument
                     'to' => $p->endOn($activity),
                     'days' => $period->days,
                     'nights' => $period->nights(),
-                    'rate' => ($line?->unit_rate !== null ? 'Kshs.'.Money::format(Money::toCents($line->unit_rate)) : '').' '.strtolower($unit->label()).($p->rate_source === ActivityParticipant::RATE_DSA ? ' (DSA scale '.$p->job_grade.')' : ''),
+                    'rate' => ($line?->unit_rate !== null ? Money::format(Money::toCents($line->unit_rate)) : '').' '.strtolower($unit->label()).($p->rate_source === ActivityParticipant::RATE_DSA ? ' (DSA scale '.$p->job_grade.')' : ''),
                     'units' => $unit === RateUnit::Once ? 'once' : $units.' '.$unit->plural($units),
                     'amount' => $line ? Money::toCents($line->estimated_amount) : 0,
                 ];
