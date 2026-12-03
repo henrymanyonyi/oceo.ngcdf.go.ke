@@ -8,6 +8,7 @@ use App\Models\ActivityCost;
 use App\Models\ActivityParticipant;
 use App\Models\CostCategory;
 use App\Models\DsaRate;
+use App\Support\Currency;
 use App\Support\DsaPeriod;
 use App\Support\Money;
 use Database\Seeders\ReferenceDataSeeder;
@@ -145,6 +146,13 @@ class DsaCalculator
                     continue;
                 }
 
+                // An international rate (4 December 2026): the foreign rate as converted to shillings, paid whatever the location.
+                if ($participant->isInternationalRate()) {
+                    $this->internationalPayment($activity, $category, $participant, $line, $warnings);
+
+                    continue;
+                }
+
                 $grade = DsaRate::gradeFor($participant->job_grade ?? $participant->staff?->job_grade, $participant->staff?->employment_type);
                 $rate = $travels ? DsaRate::lookup($grade, $activity->start_date) : null;
 
@@ -247,6 +255,10 @@ class DsaCalculator
                 if ($participant->rate_unit !== $unit) {
                     $participant->forceFill(['rate_unit' => $unit])->saveQuietly();
                 }
+            } elseif ($participant->isInternationalRate()) {
+                $this->internationalPayment($activity, $category, $participant, $line, $warnings);
+
+                continue;
             } else {
                 $unit = $participant->rate_unit ?? RateUnit::Night;
                 $amount = Money::toCents($participant->rate_amount);
@@ -289,6 +301,56 @@ class DsaCalculator
             }
             $line->save();
         }
+    }
+
+    /**
+     * The computed line of a participant paid at an international rate (4 December 2026): the rate agreed in the
+     * foreign currency, converted to shillings by the exchange the user entered, × nights, days or once (the same
+     * payable-nights rule as every other rate, App\Support\DsaPeriod), × the number of people for a group. It is
+     * paid whatever the location, because the rate was agreed for them. Only shillings are ever totalled; the
+     * foreign amount and the exchange are on the participant and in the line's description.
+     *
+     * @param  list<string>  $warnings
+     */
+    private function internationalPayment(Activity $activity, CostCategory $category, ActivityParticipant $participant, ?ActivityCost $line, array &$warnings): void
+    {
+        $period = DsaPeriod::of($participant->startOn($activity), max(1, $participant->plannedDays($activity)));
+        $unit = $participant->rate_unit ?? RateUnit::Night;
+        $units = $unit->units($period);
+        $people = $participant->people();
+        $localCents = Money::toCents($participant->rate_amount);
+
+        if ($units === 0) {
+            $warnings[] = "{$participant->displayName()} is paid per night, and a same-day activity pays no night, so their payment is KES 0.00.";
+        }
+
+        $computed = Money::fromCents($localCents * $units * $people);
+        $description = sprintf(
+            'International %s %s at %s, %s × KES %s%s',
+            $participant->rate_currency, Money::format(Money::toCents($participant->rate_foreign_amount)), Currency::displayRate((string) $participant->rate_exchange),
+            $unit === RateUnit::Once ? 'once' : $units.' '.$unit->plural($units), Money::format($localCents),
+            $participant->isGroup() ? " × {$people} people" : '',
+        );
+        $values = ['description' => $description, 'quantity' => $units, 'unit_rate' => Money::fromCents($localCents), 'dsa_rate_id' => null, 'computed_amount' => $computed];
+
+        if (! $line) {
+            $activity->costs()->create($values + [
+                'cost_category_id' => $category->id,
+                'activity_participant_id' => $participant->id,
+                'estimated_amount' => $computed,
+                'is_computed' => true,
+                'recorded_by' => Auth::id(),
+            ]);
+
+            return;
+        }
+
+        $wasOverridden = $line->isOverridden();
+        $line->fill($values);
+        if (! $wasOverridden) {
+            $line->estimated_amount = $computed;
+        }
+        $line->save();
     }
 
     /** CB-01: override a computed amount with a mandatory, logged justification. */

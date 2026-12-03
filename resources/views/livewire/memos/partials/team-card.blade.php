@@ -23,7 +23,9 @@
                                     @if ($p->is_external)
                                         <p class="text-[11px] text-slate-400">External{{ $p->external_designation ? ' · '.$p->external_designation : '' }}{{ $p->external_organisation ? ' · '.$p->external_organisation : '' }}</p>
                                         @if ($p->hasPaymentRate())<p class="text-[11px] text-emerald-700"><i class="fa-solid fa-money-bill-wave mr-1"></i>{{ $p->rateLabel() }}</p>@endif
-                                    @else<p class="text-[11px] text-slate-400 font-numeric">{{ $p->staff?->staff_number }}</p>@endif
+                                    @else<p class="text-[11px] text-slate-400 font-numeric">{{ $p->staff?->staff_number }}</p>
+                                        @if ($p->isInternationalRate())<p class="text-[11px] text-emerald-700"><i class="fa-solid fa-earth-africa mr-1"></i>{{ $p->rateLabel() }}</p>@endif
+                                    @endif
                                     @if (in_array($p->id, $overlapping))
                                         @if ($p->conflict_reason)
                                             <p class="text-[12px] text-slate-500 mt-0.5"><i class="fa-solid fa-triangle-exclamation mr-1"></i>Also on another approved activity on these dates. Reason: {{ $p->conflict_reason }}</p>
@@ -33,15 +35,16 @@
                                     @endif
                                 </td>
                                 <td class="{{ Ui::TD }}">{{ $p->is_external || $p->isGroup() ? '—' : ($p->department?->name ?? '—') }}</td>
-                                <td class="{{ Ui::TD }} font-numeric">{!! $p->is_external ? '—' : ($p->job_grade ? e($p->job_grade) : ($p->isUnpaidGroup() ? '<span class="text-slate-400">no pay</span>' : '<span class="text-amber-600">not set</span>')) !!}</td>
+                                <td class="{{ Ui::TD }} font-numeric">{!! $p->is_external ? '—' : ($p->isInternationalRate() ? '<span class="text-emerald-700">Intl</span>' : ($p->job_grade ? e($p->job_grade) : ($p->isUnpaidGroup() ? '<span class="text-slate-400">no pay</span>' : '<span class="text-amber-600">not set</span>'))) !!}</td>
                                 <td class="{{ Ui::TD }}">{{ $p->roleLabel() }}</td>
                                 <td class="{{ Ui::TD }} font-numeric whitespace-nowrap">{{ $p->plannedDays($a) }}{{ $p->isPartial($a) ? ' ('.Ui::dateRange($p->startOn($a), $p->endOn($a)).')' : '' }}</td>
                                 <td class="{{ Ui::TD }} text-right whitespace-nowrap">
                                     @if ($editable)
                                         @if ($p->is_external)
                                             <button type="button" wire:click="openExternal({{ $p->id }})" class="{{ Ui::BTN_TINT }}">Details and rate</button>
-                                        @elseif ($a->days > 1)
-                                            <button type="button" wire:click="openDays({{ $p->id }})" class="{{ Ui::BTN_TINT }}">Days</button>
+                                        @else
+                                            <button type="button" wire:click="openRate({{ $p->id }})" class="{{ Ui::BTN_TINT }}">Rate</button>
+                                            @if ($a->days > 1)<button type="button" wire:click="openDays({{ $p->id }})" class="{{ Ui::BTN_TINT }}">Days</button>@endif
                                         @endif
                                         <button type="button" wire:click="confirmRemove({{ $p->id }})" class="{{ Ui::BTN_ICON_DANGER }}" aria-label="Remove {{ $p->displayName() }}"><i class="fa-solid fa-xmark text-xs"></i></button>
                                     @endif

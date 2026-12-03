@@ -424,16 +424,18 @@ class MemoRequest extends Component
 
     public function addOfficers(DelegatedMemos $memos): void
     {
-        Validator::make(['picked' => $this->picked, 'role' => $this->role, 'roleOther' => $this->roleOther], [
+        Validator::make(['picked' => $this->picked, 'role' => $this->role, 'roleOther' => $this->roleOther, 'rateScope' => $this->rateScope, 'intlCurrency' => $this->intlCurrency, 'intlForeign' => $this->intlForeign, 'intlLocal' => $this->intlLocal, 'intlUnit' => $this->intlUnit], [
+            'rateScope' => ['required', 'in:local,international'],
+            ...$this->internationalRules($this->rateScope === 'international'),
             'picked' => ['required', 'array', 'min:1'],
             'picked.*' => ['integer', 'exists:staff,id'],
             'role' => ['required', 'in:'.implode(',', array_column(ParticipantRole::cases(), 'value'))],
             'roleOther' => $this->role === ParticipantRole::Other->value ? ['required', 'string', 'max:100', 'regex:/\S/'] : ['nullable', 'string', 'max:100'],
-        ], ['picked.required' => 'Tick the officers to add.', 'roleOther.required' => 'Say what their role is.'])->validate();
+        ], ['picked.required' => 'Tick the officers to add.', 'roleOther.required' => 'Say what their role is.', ...$this->internationalMessages()], self::INTL_ATTRIBUTES)->validate();
 
         $this->act(function () use ($memos) {
-            $this->warnings = $memos->addOfficers($this->link(), $this->picked, ParticipantRole::from($this->role), $this->roleOther);
-            $this->reset(['picked', 'staffSearch', 'roleOther']);
+            $this->warnings = $memos->addOfficers($this->link(), $this->picked, ParticipantRole::from($this->role), $this->roleOther, $this->internationalOrNull());
+            $this->reset(['picked', 'staffSearch', 'roleOther', ...self::INTL_FIELDS]);
         }, 'Added to the team. Allowances (DSA) are calculated for you.', 'picked');
     }
 
@@ -463,15 +465,17 @@ class MemoRequest extends Component
         $this->validate([
             'groupLabel' => ['required', 'string', 'max:255'],
             'groupCount' => ['required', 'integer', 'min:1', 'max:500'],
-            'groupGrade' => $this->groupGrade === ActivityParticipant::NO_PAY ? ['required'] : ['required', new DsaGrade(EmploymentType::Attachee)],
+            'rateScope' => ['required', 'in:local,international'],
+            'groupGrade' => $this->rateScope === 'international' ? ['nullable'] : ($this->groupGrade === ActivityParticipant::NO_PAY ? ['required'] : ['required', new DsaGrade(EmploymentType::Attachee)]),
+            ...$this->internationalRules($this->rateScope === 'international'),
             ...$this->roleRules(),
-        ], [], ['groupLabel' => 'who they are', 'groupCount' => 'number', 'groupGrade' => 'DSA scale', 'roleOther' => 'role']);
+        ], $this->internationalMessages(), ['groupLabel' => 'who they are', 'groupCount' => 'number', 'groupGrade' => 'DSA scale', 'roleOther' => 'role', ...self::INTL_ATTRIBUTES]);
 
         $this->act(function () use ($memos) {
-            $memos->addGroup($this->link(), ['group_label' => $this->groupLabel, 'headcount' => $this->groupCount, 'job_grade' => $this->groupGrade, 'role_other' => $this->roleOther], ParticipantRole::from($this->role));
+            $memos->addGroup($this->link(), ['group_label' => $this->groupLabel, 'headcount' => $this->groupCount, 'job_grade' => $this->groupGrade, 'international' => $this->internationalOrNull(), 'role_other' => $this->roleOther], ParticipantRole::from($this->role));
             $this->showGroup = false;
-            $this->reset(['groupLabel', 'groupCount', 'groupGrade', 'roleOther']);
-        }, "{$this->groupCount} × {$this->groupLabel} added. DSA is worked out for each of them.", 'groupLabel');
+            $this->reset(['groupLabel', 'groupCount', 'groupGrade', 'roleOther', ...self::INTL_FIELDS]);
+        }, "{$this->groupCount} × {$this->groupLabel} added. ".($this->rateScope === 'international' ? 'Their international rate is used.' : 'DSA is worked out for each of them.'), 'groupLabel');
     }
 
     public function removeParticipant(DelegatedMemos $memos, int $id): void

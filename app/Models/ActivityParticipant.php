@@ -7,6 +7,7 @@ use App\Enums\ParticipantRole;
 use App\Enums\ParticipationStatus;
 use App\Enums\RateUnit;
 use App\Models\Concerns\Auditable;
+use App\Support\Currency;
 use App\Support\Money;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -27,6 +28,9 @@ class ActivityParticipant extends Model
     /** An external participant paid an amount typed in, per night, per day or once. */
     public const RATE_CUSTOM = 'custom';
 
+    /** A rate agreed in a foreign currency (4 December 2026), with what it converts to in Kenya shillings. Any participant may carry one. */
+    public const RATE_INTERNATIONAL = 'international';
+
     protected $fillable = [
         'activity_id',
         'staff_id',
@@ -43,6 +47,9 @@ class ActivityParticipant extends Model
         'job_grade',
         'rate_source',
         'rate_amount',
+        'rate_currency',
+        'rate_foreign_amount',
+        'rate_exchange',
         'rate_unit',
         'role',
         'role_other',
@@ -63,6 +70,8 @@ class ActivityParticipant extends Model
             'external_category' => ExternalCategory::class,
             'role' => ParticipantRole::class,
             'rate_amount' => 'decimal:2',
+            'rate_foreign_amount' => 'decimal:2',
+            'rate_exchange' => 'decimal:6',
             'rate_unit' => RateUnit::class,
             'status' => ParticipationStatus::class,
             'start_date' => 'date',
@@ -132,12 +141,36 @@ class ActivityParticipant extends Model
     /** An external participant with a payment rate, paid by a computed cost line (App\Services\DsaCalculator). */
     public function hasPaymentRate(): bool
     {
-        return $this->is_external && in_array($this->rate_source, [self::RATE_DSA, self::RATE_CUSTOM], true);
+        return $this->is_external && in_array($this->rate_source, [self::RATE_DSA, self::RATE_CUSTOM, self::RATE_INTERNATIONAL], true);
+    }
+
+    /** Paid at an international rate (any participant): a foreign-currency rate and its Kenya shillings equivalent. */
+    public function isInternationalRate(): bool
+    {
+        return $this->rate_source === self::RATE_INTERNATIONAL && $this->rate_amount !== null;
+    }
+
+    /** "USD 200.00 per night, taken at KES 129.50 (KES 25,900.00)", for lists and the memo. Null when not international. */
+    public function internationalLabel(): ?string
+    {
+        if (! $this->isInternationalRate()) {
+            return null;
+        }
+
+        $unit = strtolower(($this->rate_unit ?? RateUnit::Night)->label());
+
+        return sprintf('%s %s %s, converted at KES %s to the %s = KES %s %s', $this->rate_currency, Money::format(Money::toCents($this->rate_foreign_amount)), $unit,
+            Currency::displayRate((string) $this->rate_exchange), $this->rate_currency, Money::format(Money::toCents($this->rate_amount)), $unit);
     }
 
     /** "DSA scale 6, per night" or "Custom, KES 5,000.00 per day", for lists. */
     public function rateLabel(): ?string
     {
+        if ($this->isInternationalRate()) {
+            $unit = strtolower(($this->rate_unit ?? RateUnit::Night)->label());
+
+            return sprintf('International, %s %s %s (KES %s)', $this->rate_currency, Money::format(Money::toCents($this->rate_foreign_amount)), $unit, Money::format(Money::toCents($this->rate_amount)));
+        }
         if (! $this->hasPaymentRate()) {
             return null;
         }
@@ -161,7 +194,7 @@ class ActivityParticipant extends Model
     /** A group by number that is not paid: no DSA scale (3 December 2026). Its line stays on the team and in the annex, with no cost. */
     public function isUnpaidGroup(): bool
     {
-        return $this->isGroup() && blank($this->job_grade);
+        return $this->isGroup() && blank($this->job_grade) && ! $this->isInternationalRate();
     }
 
     /** How many people this line is: the group's number, otherwise one. */

@@ -14,6 +14,7 @@ use App\Models\ActivityParticipant;
 use App\Models\ActivityStatusHistory;
 use App\Models\DsaRate;
 use App\Models\User;
+use App\Support\Currency;
 use App\Support\DocumentFont;
 use App\Support\DsaPeriod;
 use App\Support\FileName;
@@ -213,6 +214,7 @@ class MemoDocument
             'detailed' => $this->detailedBudget($activity, $lines),
             'itinerary' => $this->itinerary($activity),
             'externalPayments' => $this->externalPayments($activity, $lines),
+            'internationalRates' => $this->internationalRates($activity, $lines),
             'adjusted' => $lines->contains(fn (ActivityCost $c) => $c->isOverridden()),
             'issues' => $this->issues($activity),
         ];
@@ -618,6 +620,7 @@ class MemoDocument
                     // for an external participant paid at a DSA scale, that scale.
                     'scale' => match (true) {
                         $person === null => '',
+                        $person->isInternationalRate() => 'Intl',
                         $person->is_external => $person->rate_source === ActivityParticipant::RATE_DSA ? (string) $person->job_grade : '',
                         default => (string) (DsaRate::normaliseGrade(DsaRate::gradeFor($person->job_grade, $person->staff?->employment_type)) ?? $person->job_grade ?? ''),
                     },
@@ -706,9 +709,41 @@ class MemoDocument
                     'to' => $p->endOn($activity),
                     'days' => $period->days,
                     'nights' => $period->nights(),
-                    'rate' => ($rateCents > 0 ? Money::format($rateCents) : '').' '.strtolower($unit->label()).($p->rate_source === ActivityParticipant::RATE_DSA ? ' (DSA scale '.$p->job_grade.')' : ''),
+                    'rate' => ($rateCents > 0 ? Money::format($rateCents) : '').' '.strtolower($unit->label()).($p->rate_source === ActivityParticipant::RATE_DSA ? ' (DSA scale '.$p->job_grade.')' : '').($p->isInternationalRate() ? ' ('.$p->rate_currency.' '.Money::format(Money::toCents($p->rate_foreign_amount)).' at '.Currency::displayRate((string) $p->rate_exchange).')' : ''),
                     'units' => $unit === RateUnit::Once ? 'once' : $units.' '.$unit->plural($units),
                     'amount' => $amount,
+                ];
+            })->values()->all();
+    }
+
+    /**
+     * Everyone paid at an international rate (4 December 2026): the rate as agreed in the foreign currency, what it was
+     * converted to in shillings and the exchange that implies, and what it comes to, from the same computed line that is in
+     * the budget. Shown so the approver can see how each shilling figure was reached.
+     *
+     * @param  Collection<int, ActivityCost>  $lines
+     * @return list<array{name: string, who: string, per: string, currency: string, foreign: int, exchange: string, local: int, units: string, people: int, amount: int}>
+     */
+    private function internationalRates(Activity $activity, Collection $lines): array
+    {
+        return $activity->participants->filter(fn (ActivityParticipant $p) => $p->isInternationalRate())
+            ->map(function (ActivityParticipant $p) use ($activity, $lines) {
+                $line = $lines->first(fn (ActivityCost $c) => $c->is_computed && (int) $c->activity_participant_id === (int) $p->id);
+                $unit = $p->rate_unit ?? RateUnit::Night;
+                $units = $line?->quantity !== null ? (int) $line->quantity : $unit->units(DsaPeriod::of($p->startOn($activity), max(1, $p->plannedDays($activity))));
+                $local = Money::toCents($p->rate_amount);
+
+                return [
+                    'name' => $p->displayName(),
+                    'who' => $p->is_external ? 'External' : ($p->isGroup() ? 'Group' : 'Officer'),
+                    'per' => strtolower($unit->label()),
+                    'currency' => (string) $p->rate_currency,
+                    'foreign' => Money::toCents($p->rate_foreign_amount),
+                    'exchange' => Currency::displayRate((string) $p->rate_exchange),
+                    'local' => $local,
+                    'units' => $unit === RateUnit::Once ? 'once' : $units.' '.$unit->plural($units),
+                    'people' => $p->people(),
+                    'amount' => $line ? Money::toCents($line->estimated_amount) : $local * $units * $p->people(),
                 ];
             })->values()->all();
     }
@@ -732,7 +767,7 @@ class MemoDocument
                     'number' => $p->is_external ? '' : (string) $p->staff?->staff_number,
                     'designation' => match (true) {
                         $p->is_external => implode(', ', array_filter([$p->external_designation, $p->external_organisation])),
-                        $p->isGroup() => $p->people().' officers ('.($p->isUnpaidGroup() ? 'no pay' : 'scale '.$p->job_grade).')',
+                        $p->isGroup() => $p->people().' officers ('.($p->isInternationalRate() ? 'international rate' : ($p->isUnpaidGroup() ? 'no pay' : 'scale '.$p->job_grade)).')',
                         default => (string) $p->designation?->name,
                     },
                     'department' => $p->is_external ? 'External' : (string) $p->department?->name,

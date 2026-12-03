@@ -170,6 +170,29 @@
         </table>
         @if ($adjusted)<p class="note">"(adjusted)" marks an amount the Office of the CEO changed with a recorded reason.</p>@endif
 
+        @if ($internationalRates !== [])
+    <div class="wide">
+            <div class="title" style="margin: 4pt 0 8pt;">International rates</div>
+            <table class="grid">
+                <thead><tr><th class="num" style="width: 24pt">No.</th><th style="width: 90pt">Name</th><th style="width: 80pt">RATE AGREED</th><th style="width: 56pt">KSHS PER UNIT</th><th style="width: 70pt">Paid</th><th class="num" style="width: 74pt">AMOUNT (KSHS)</th></tr></thead>
+                <tbody>
+                    @foreach ($internationalRates as $i => $r)
+                        <tr>
+                            <td class="num">{{ $i + 1 }}.</td>
+                            <td>{{ $r['name'] }}<br><span class="note">{{ $r['who'] }}{{ $r['people'] > 1 ? ', '.$r['people'].' people' : '' }}</span></td>
+                            <td>{{ $r['currency'] }} {{ $kes($r['foreign']) }} {{ $r['per'] }}<br><span class="note">at KES {{ $r['exchange'] }} to the {{ $r['currency'] }}</span></td>
+                            <td class="num">{{ $kes($r['local']) }}</td>
+                            <td>{{ $r['units'] }}{{ $r['people'] > 1 ? ' × '.$r['people'].' people' : '' }}</td>
+                            <td class="num">{{ $kes($r['amount']) }}</td>
+                        </tr>
+                    @endforeach
+                    <tr class="total"><td colspan="5">Total</td><td class="num">{{ $kes(collect($internationalRates)->sum('amount')) }}</td></tr>
+                </tbody>
+            </table>
+            <p class="note">The shillings figure is the rate agreed in the foreign currency converted at the exchange shown; the budget uses the shillings figure only.</p>
+    </div>
+    @endif
+
         @if ($externalPayments !== [])
     <div class="wide">
             <div class="title" style="margin: 4pt 0 8pt;">External participants: payments</div>

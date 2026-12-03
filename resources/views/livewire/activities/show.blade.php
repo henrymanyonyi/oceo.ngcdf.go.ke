@@ -228,7 +228,7 @@
                                             <p class="font-medium text-slate-700">{{ $p->displayName() }}@if ($p->is_external)<x-ui.badge class="ml-1" classes="bg-slate-100 text-slate-500">External</x-ui.badge>@endif</p>
                                             <p class="text-[11px] text-slate-400">
                                                 @if ($p->is_external){{ $p->external_designation ?: $p->external_category?->label() }}{{ $p->external_organisation ? ' · '.$p->external_organisation : '' }}@if ($p->hasPaymentRate())<span class="block text-emerald-700"><i class="fa-solid fa-money-bill-wave mr-1"></i>{{ $p->rateLabel() }}</span>@endif
-                                                @else{{ $p->staff?->staff_number }} · {{ $p->department?->name ?? $p->staff?->department?->name }}{{ $p->job_grade ? ' · '.$p->job_grade : '' }}@endif
+                                                @else{{ $p->staff?->staff_number }} · {{ $p->department?->name ?? $p->staff?->department?->name }}{{ $p->job_grade ? ' · '.$p->job_grade : '' }}@if ($p->isInternationalRate()) · <span class="text-emerald-700">{{ $p->rateLabel() }}</span>@endif @endif
                                             </p>
                                             @foreach ($p->releases as $rel)
                                                 <p class="text-[11px] text-purple-700 mt-0.5" wire:key="rel-{{ $rel->id }}"><i class="fa-solid fa-person-walking-arrow-loop-left mr-1"></i>{{ $rel->kindLabel() }}: last day {{ $rel->last_day->format('d M Y') }} (was {{ $rel->original_end_date->format('d M Y') }}){{ $rel->destination ? ', to '.$rel->destination->reference : '' }}. Asked by {{ $rel->initiated_by_name }}; recorded by {{ $rel->recorder?->name }}.</p>
@@ -273,7 +273,8 @@
                                                     </div>
                                                     @if ($editable && $p->is_external && ! $reservedForCeo)
                                                         <button type="button" wire:click="openExternal({{ $p->id }})" class="{{ Ui::BTN_ICON }} -mt-1" title="Change {{ $p->displayName() }}'s details, days and rate" aria-label="Change {{ $p->displayName() }}'s details, days and rate"><i class="fa-solid fa-pen text-xs"></i></button>
-                                                    @elseif ($editable && ! $reservedForCeo)
+ @elseif ($editable && ! $reservedForCeo)
+                                                        <button type="button" wire:click="openRate({{ $p->id }})" class="{{ Ui::BTN_ICON }} -mt-1" title="Change how {{ $p->displayName() }} is paid (local or international rate)" aria-label="Change the rate of {{ $p->displayName() }}"><i class="fa-solid fa-coins text-xs"></i></button>
                                                         <button type="button" wire:click="openDays({{ $p->id }})" class="{{ Ui::BTN_ICON }} -mt-1" title="Change {{ $p->displayName() }}'s days" aria-label="Change {{ $p->displayName() }}'s days"><i class="fa-solid fa-calendar-day text-xs"></i></button>
                                                     @endif
                                                 </div>
@@ -717,6 +718,7 @@
             </div>
             @error('roleOther')<p class="text-xs text-red-600" role="alert">{{ $message }}</p>@enderror
         </div>
+        <x-memo.rate-scope :scope="$rateScope" id="add-intl" local="Each officer is paid the DSA rate of their job grade (as now)." />
 
         {{-- Bulk actions --}}
         <div class="flex flex-wrap items-center gap-2">
@@ -950,16 +952,31 @@
 
     <x-ui.modal show="showAddGroup" :open="$showAddGroup" size="slim" icon="fa-people-group" title="Add a group by number" subtitle="Officers who take part without being named, for example 10 Fund Account Managers. DSA is their scale's rate for each of them.">
         <x-ui.field label="Who they are" for="grp-l" error="groupLabel" required><input id="grp-l" type="text" wire:model="groupLabel" maxlength="255" class="{{ Ui::CONTROL }}" placeholder="e.g. Fund Account Managers (FAMs)"></x-ui.field>
-        <div class="grid grid-cols-2 gap-4">
-            <x-ui.field label="Number" for="grp-n" error="groupCount" required><input id="grp-n" type="number" min="1" max="500" wire:model="groupCount" class="{{ Ui::CONTROL }} font-numeric" placeholder="10"></x-ui.field>
+        <x-ui.field label="Number" for="grp-n" error="groupCount" required class="sm:w-40"><input id="grp-n" type="number" min="1" max="500" wire:model="groupCount" class="{{ Ui::CONTROL }} font-numeric" placeholder="10"></x-ui.field>
+        <x-memo.rate-scope :scope="$rateScope" id="grp-intl" local="The DSA scale of the group, or no pay.">
             <x-ui.field label="DSA scale" for="grp-g" error="groupGrade" required hint="Choose No pay for a group that takes part without DSA."><select id="grp-g" wire:model="groupGrade" class="{{ $sel }}"><option value="">Choose…</option><option value="NONE">No pay (no DSA)</option>@foreach (\App\Models\DsaRate::grades() as $g)<option value="{{ $g }}">{{ $g === 'INTERN' ? 'INTERN (attachees)' : 'Scale '.$g }}</option>@endforeach</select></x-ui.field>
-        </div>
+        </x-memo.rate-scope>
         <x-memo.role-select id="grp-r" />
         @if ($amend)<x-ui.field label="Reason for the change" for="grp-why" error="reason" required><input id="grp-why" type="text" wire:model="reason" class="{{ Ui::CONTROL }}"></x-ui.field>@endif
         <p class="text-[12px] text-slate-500">Nobody is named, so availability and field days are not checked for them.</p>
         <x-slot:footer>
             <button type="button" wire:click="$set('showAddGroup', false)" class="{{ Ui::BTN_NEUTRAL }}">Cancel</button>
             <button type="button" wire:click="addGroup" wire:loading.attr="disabled" wire:target="addGroup" class="{{ Ui::BTN_PRIMARY }}"><i class="fa-solid fa-plus text-xs"></i>Add</button>
+        </x-slot:footer>
+    </x-ui.modal>
+
+    {{-- How an officer or a group is paid: the local DSA scale, or an international rate --}}
+    @php $rating = $rateId ? $a->participants->firstWhere('id', $rateId) : null; @endphp
+    <x-ui.modal show="showRate" :open="$showRate" size="medium" icon="fa-coins" :title="'Rate for '.($rating?->displayName() ?? '')" subtitle="Local is the DSA scale, as always. International is a rate agreed in a foreign currency with what it converts to in shillings; the payment is worked out again.">
+        <x-memo.rate-scope :scope="$rateScope" id="rate-intl" :local="$rating?->isGroup() ? 'The DSA scale of the group, or no pay.' : 'The DSA rate of their job grade (as now).'">
+            @if ($rating?->isGroup())
+                <x-ui.field label="DSA scale" for="rate-g" error="groupGrade" required><select id="rate-g" wire:model="groupGrade" class="{{ $sel }}"><option value="">Choose…</option><option value="NONE">No pay (no DSA)</option>@foreach ($grades as $g)<option value="{{ $g }}">{{ $g === 'INTERN' ? 'INTERN (attachees)' : 'Scale '.$g }}</option>@endforeach</select></x-ui.field>
+            @endif
+        </x-memo.rate-scope>
+        @if ($amend)<x-ui.field label="Reason for the change" for="rate-why" error="reason" required><input id="rate-why" type="text" wire:model="reason" class="{{ Ui::CONTROL }}"></x-ui.field>@endif
+        <x-slot:footer>
+            <button type="button" wire:click="$set('showRate', false)" class="{{ Ui::BTN_NEUTRAL }}">Cancel</button>
+            <button type="button" wire:click="saveRate" wire:loading.attr="disabled" wire:target="saveRate" class="{{ Ui::BTN_PRIMARY }}"><i class="fa-solid fa-floppy-disk text-xs"></i>Save rate</button>
         </x-slot:footer>
     </x-ui.modal>
 

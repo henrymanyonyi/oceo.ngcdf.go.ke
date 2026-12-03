@@ -117,6 +117,11 @@ class Show extends Component
 
     public string $groupGrade = '';
 
+    /** Changing how an officer or a group is paid. */
+    public bool $showRate = false;
+
+    public ?int $rateId = null;
+
     public bool $showRemoveParticipant = false;
 
     public bool $showCost = false;
@@ -302,7 +307,7 @@ class Show extends Component
             'showAddStaff', 'showAddExternal', 'showAddGroup', 'groupLabel', 'groupCount', 'groupGrade', 'showRemoveParticipant', 'staffDepartment', 'staffOffice', 'showSelectedOnly', 'sameConflictReason', 'showDays', 'showExplain', 'overlapReason', 'staffSort', 'daysStart', 'daysEnd', 'showCost', 'showOverride', 'showLocation', 'showDirective', 'showImprest', 'showDocument', 'showInstruct', 'instruct', 'instructionNote', 'otherInstructions',
             'signPassword', 'signCode', 'signCodeSentTo',
             'comment', 'memoReference', 'memoDate', 'scan', 'reason', 'newStart', 'newDays', 'extraDays', 'actualDate', 'reportReceivedOn', 'outputsAchieved',
-            'findings', 'recommendations', 'reportFile', 'staffSearch', 'selectedStaff', 'conflictReasons', 'role', 'roleOther', ...self::EXTERNAL_FIELDS,
+            'findings', 'recommendations', 'reportFile', 'staffSearch', 'selectedStaff', 'conflictReasons', 'role', 'roleOther', ...self::EXTERNAL_FIELDS, 'showRate', 'rateId',
             'participantId', 'costId', 'costCategoryId', 'costParticipantId', 'costDescription', 'costTravelMode', 'overrideAmount',
             'costMethod', 'costUnitRate', 'costPeople', 'costDays', 'costAmount', 'costType', 'costQueue',
             'locRegion', 'locCounty', 'locConstituency', 'locVenue', 'locInternational', 'locCountry', 'directiveBody', 'directiveDepartment', 'directiveDue', 'document',
@@ -572,15 +577,17 @@ class Show extends Component
         $this->validate([
             'selectedStaff' => ['required', 'array', 'min:1'],
             'selectedStaff.*' => ['integer', 'exists:staff,id'],
+            'rateScope' => ['required', 'in:local,international'],
+            ...$this->internationalRules($this->rateScope === 'international'),
             ...$this->roleRules(),
             'reason' => [$this->activity->status->requiresAmendment() ? 'required' : 'nullable', 'string', 'max:1000'],
-        ], [], ['selectedStaff' => 'officers', 'reason' => 'reason for the change', 'roleOther' => 'role']);
+        ], $this->internationalMessages(), ['selectedStaff' => 'officers', 'reason' => 'reason for the change', 'roleOther' => 'role', ...self::INTL_ATTRIBUTES]);
 
         // A reason is kept only for people who overlap; the shared one fills any they left blank.
         $overlaps = app(ParticipantChecks::class)->conflictingStaff($this->activity->start_date, $this->activity->end_date, $this->activity->id);
         $reasons = collect($this->selectedStaff)->map(fn ($id) => (int) $id)->filter(fn ($id) => isset($overlaps[$id]))
             ->mapWithKeys(fn ($id) => [$id => trim((string) ($this->conflictReasons[$id] ?? '')) ?: trim($this->sameConflictReason)])->filter()->all();
-        $result = $this->attempt(fn () => $editor->addStaff($this->activity, array_map('intval', $this->selectedStaff), ParticipantRole::from($this->role), $this->user(), $reasons, $this->reason ?: null, $this->roleOther));
+        $result = $this->attempt(fn () => $editor->addStaff($this->activity, array_map('intval', $this->selectedStaff), ParticipantRole::from($this->role), $this->user(), $reasons, $this->reason ?: null, $this->roleOther, $this->internationalOrNull()));
         if (is_array($result)) {
             $this->done("{$result['added']} added.".($result['returned'] ? ' The change is beyond tolerance, so the activity is back with the CEO.' : ''), $result['warnings']);
         }
@@ -672,18 +679,54 @@ class Show extends Component
         $this->validate([
             'groupLabel' => ['required', 'string', 'max:255'],
             'groupCount' => ['required', 'integer', 'min:1', 'max:500'],
-            'groupGrade' => $this->groupGrade === ActivityParticipant::NO_PAY ? ['required'] : ['required', new DsaGrade(EmploymentType::Attachee)],
+            'rateScope' => ['required', 'in:local,international'],
+            'groupGrade' => $this->rateScope === 'international' ? ['nullable'] : ($this->groupGrade === ActivityParticipant::NO_PAY ? ['required'] : ['required', new DsaGrade(EmploymentType::Attachee)]),
+            ...$this->internationalRules($this->rateScope === 'international'),
             ...$this->roleRules(),
             'reason' => [$this->activity->status->requiresAmendment() ? 'required' : 'nullable', 'string', 'max:1000'],
-        ], [], ['groupLabel' => 'who they are', 'groupCount' => 'number', 'groupGrade' => 'DSA scale', 'roleOther' => 'role']);
+        ], $this->internationalMessages(), ['groupLabel' => 'who they are', 'groupCount' => 'number', 'groupGrade' => 'DSA scale', 'roleOther' => 'role', ...self::INTL_ATTRIBUTES]);
 
         if ($this->attempt(fn () => $editor->addGroup($this->activity, [
             'group_label' => $this->groupLabel,
             'headcount' => $this->groupCount,
             'job_grade' => $this->groupGrade,
+            'international' => $this->internationalOrNull(),
             'role_other' => $this->roleOther,
         ], ParticipantRole::from($this->role), $this->user(), $this->reason ?: null))) {
             $this->done("{$this->groupCount} × {$this->groupLabel} added.");
+        }
+    }
+
+    /** How an officer or a group is paid (local DSA scale or international): opens with what they have now. */
+    public function openRate(int $id): void
+    {
+        $this->resetErrorBag();
+        $this->resetInternational();
+        $participant = $this->activity->participants()->where('is_external', false)->findOrFail($id);
+        $this->rateId = $participant->id;
+        $this->groupGrade = $participant->isGroup() ? (string) ($participant->job_grade ?: ($participant->isUnpaidGroup() ? ActivityParticipant::NO_PAY : '')) : '';
+        if ($participant->isInternationalRate()) {
+            $this->rateScope = 'international';
+            $this->intlCurrency = (string) $participant->rate_currency;
+            $this->intlForeign = (string) $participant->rate_foreign_amount;
+            $this->intlLocal = (string) $participant->rate_amount;
+            $this->intlUnit = $participant->rate_unit?->value ?? 'night';
+        }
+        $this->showRate = true;
+    }
+
+    public function saveRate(ActivityEditor $editor): void
+    {
+        $participant = $this->activity->participants()->where('is_external', false)->findOrFail($this->rateId);
+        $this->validate([
+            'rateScope' => ['required', 'in:local,international'],
+            ...$this->internationalRules($this->rateScope === 'international'),
+            'reason' => [$this->activity->status->requiresAmendment() ? 'required' : 'nullable', 'string', 'max:1000'],
+        ], $this->internationalMessages(), [...self::INTL_ATTRIBUTES, 'reason' => 'reason for the change']);
+
+        $result = $this->attempt(fn () => $editor->setParticipantRate($participant, $this->internationalOrNull(), $this->user(), $this->reason ?: null, $participant->isGroup() ? $this->groupGrade : null));
+        if ($result !== null) {
+            $this->done('The rate of '.$participant->displayName().' is saved. Their payment is worked out again.'.($result ? ' The change is beyond tolerance, so the activity is back with the CEO.' : ''));
         }
     }
 

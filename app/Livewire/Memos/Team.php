@@ -68,6 +68,11 @@ class Team extends Component
 
     public bool $showRemove = false;
 
+    /** Changing how an officer or a group is paid (local DSA scale or international). */
+    public bool $showRate = false;
+
+    public ?int $rateId = null;
+
     public bool $showDays = false;
 
     public bool $showCost = false;
@@ -132,10 +137,11 @@ class Team extends Component
     private function done(string $message, array $warnings = []): void
     {
         $this->reset([
-            'showAdd', 'showExternal', 'showGroup', 'groupLabel', 'groupCount', 'groupGrade', 'showRemove', 'showDays', 'showCost', 'showStaffForm',
+            'showAdd', 'showExternal', 'showGroup', 'showRate', 'rateId', 'groupLabel', 'groupCount', 'groupGrade', 'showRemove', 'showDays', 'showCost', 'showStaffForm',
             'staffSearch', 'staffDepartment', 'selectedStaff', 'role', 'roleOther', 'participantId', 'daysStart', 'daysEnd',
             'costId', 'costCategoryId', 'costParticipantId', 'costDescription', 'costTravelMode', 'costQueue',
             ...self::EXTERNAL_FIELDS,
+            ...self::INTL_FIELDS,
         ]);
         $this->resetCostMethod();
         $this->activity->refresh();
@@ -151,10 +157,12 @@ class Team extends Component
         $this->validate([
             'selectedStaff' => ['required', 'array', 'min:1'],
             'selectedStaff.*' => ['integer', 'exists:staff,id'],
+            'rateScope' => ['required', 'in:local,international'],
+            ...$this->internationalRules($this->rateScope === 'international'),
             ...$this->roleRules(),
-        ], ['selectedStaff.required' => 'Tick at least one officer.'], ['selectedStaff' => 'officers', 'roleOther' => 'role']);
+        ], ['selectedStaff.required' => 'Tick at least one officer.', ...$this->internationalMessages()], ['selectedStaff' => 'officers', 'roleOther' => 'role', ...self::INTL_ATTRIBUTES]);
 
-        $result = $this->attempt(fn () => $editor->addStaff($this->activity, array_map('intval', $this->selectedStaff), ParticipantRole::from($this->role), Auth::user(), roleOther: $this->roleOther));
+        $result = $this->attempt(fn () => $editor->addStaff($this->activity, array_map('intval', $this->selectedStaff), ParticipantRole::from($this->role), Auth::user(), roleOther: $this->roleOther, international: $this->internationalOrNull()));
 
         if (is_array($result)) {
             $this->done($result['added'].' added to the team.', $result['warnings']);
@@ -224,17 +232,53 @@ class Team extends Component
         $this->validate([
             'groupLabel' => ['required', 'string', 'max:255'],
             'groupCount' => ['required', 'integer', 'min:1', 'max:500'],
-            'groupGrade' => $this->groupGrade === ActivityParticipant::NO_PAY ? ['required'] : ['required', new DsaGrade(EmploymentType::Attachee)],
+            'rateScope' => ['required', 'in:local,international'],
+            'groupGrade' => $this->rateScope === 'international' ? ['nullable'] : ($this->groupGrade === ActivityParticipant::NO_PAY ? ['required'] : ['required', new DsaGrade(EmploymentType::Attachee)]),
+            ...$this->internationalRules($this->rateScope === 'international'),
             ...$this->roleRules(),
-        ], [], ['groupLabel' => 'who they are', 'groupCount' => 'number', 'groupGrade' => 'DSA scale', 'roleOther' => 'role']);
+        ], $this->internationalMessages(), ['groupLabel' => 'who they are', 'groupCount' => 'number', 'groupGrade' => 'DSA scale', 'roleOther' => 'role', ...self::INTL_ATTRIBUTES]);
 
         if ($this->attempt(fn () => $editor->addGroup($this->activity, [
             'group_label' => $this->groupLabel,
             'headcount' => $this->groupCount,
             'job_grade' => $this->groupGrade,
+            'international' => $this->internationalOrNull(),
             'role_other' => $this->roleOther,
         ], ParticipantRole::from($this->role), Auth::user()))) {
             $this->done("{$this->groupCount} × {$this->groupLabel} added. ".($this->groupGrade === ActivityParticipant::NO_PAY ? 'No pay, so no DSA.' : 'DSA is worked out for each of them.'));
+        }
+    }
+
+    /** How an officer or a group is paid: opens with what they have now. */
+    public function openRate(int $id): void
+    {
+        $this->resetErrorBag();
+        $this->resetInternational();
+        $participant = $this->activity->participants()->where('is_external', false)->findOrFail($id);
+        $this->rateId = $participant->id;
+        $this->groupGrade = $participant->isGroup() ? (string) ($participant->job_grade ?: ($participant->isUnpaidGroup() ? ActivityParticipant::NO_PAY : '')) : '';
+        if ($participant->isInternationalRate()) {
+            $this->rateScope = 'international';
+            $this->intlCurrency = (string) $participant->rate_currency;
+            $this->intlForeign = (string) $participant->rate_foreign_amount;
+            $this->intlLocal = (string) $participant->rate_amount;
+            $this->intlUnit = $participant->rate_unit?->value ?? 'night';
+        }
+        $this->showRate = true;
+    }
+
+    public function saveRate(ActivityEditor $editor): void
+    {
+        $participant = $this->activity->participants()->where('is_external', false)->findOrFail($this->rateId);
+        $this->validate([
+            'rateScope' => ['required', 'in:local,international'],
+            ...$this->internationalRules($this->rateScope === 'international'),
+        ], $this->internationalMessages(), self::INTL_ATTRIBUTES);
+
+        $result = $this->attempt(fn () => $editor->setParticipantRate($participant, $this->internationalOrNull(), Auth::user(), groupGrade: $participant->isGroup() ? $this->groupGrade : null));
+
+        if ($result !== null) {
+            $this->done('The rate of '.$participant->displayName().' is saved. Their payment is worked out again.');
         }
     }
 

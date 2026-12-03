@@ -339,11 +339,11 @@ class DelegatedMemos
     }
 
     /** @return list<string> warnings, such as an officer near their field-day limit */
-    public function addOfficers(SubmissionLink $link, array $staffIds, ParticipantRole $role, ?string $roleOther = null): array
+    public function addOfficers(SubmissionLink $link, array $staffIds, ParticipantRole $role, ?string $roleOther = null, ?array $international = null): array
     {
         $memo = $this->editableMemo($link);
 
-        return $this->editor->asPreparer($memo, $link->recipient_name, fn () => $this->editor->addStaff($memo, array_map('intval', $staffIds), $role, $this->head($link), roleOther: $roleOther)['warnings']);
+        return $this->editor->asPreparer($memo, $link->recipient_name, fn () => $this->editor->addStaff($memo, array_map('intval', $staffIds), $role, $this->head($link), roleOther: $roleOther, international: $international)['warnings']);
     }
 
     /**
