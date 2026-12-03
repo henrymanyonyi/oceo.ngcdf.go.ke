@@ -1,6 +1,6 @@
 @use('App\Support\Ui')
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <x-ui.field label="Title" for="title" error="title" required class="sm:col-span-2">
+                    <x-ui.field label="Subject" for="title" error="title" required class="sm:col-span-2">
                         <input id="title" type="text" wire:model="title" class="{{ Ui::CONTROL }}" placeholder="e.g. FY2026/27 Proposal Review, Baringo" maxlength="255">
                     </x-ui.field>
                     <x-ui.field label="Category" for="cat" error="activity_category_id" required>
