@@ -195,9 +195,14 @@
     @include('livewire.memos.partials.submit-modal')
 
     <x-ui.modal show="showLocation" :open="$showLocation" size="slim" icon="fa-location-dot" title="Add a location" subtitle="Choose the county so allowances (DSA) can be calculated, and the venue.">
+        <label class="flex items-center gap-2 text-[13px] text-slate-700 "><input type="checkbox" wire:model.live="locInternational" class="rounded border-slate-300 text-emerald-600"> International venue (outside Kenya): type the country and venue</label>
+        @if (! $locInternational)
         <x-ui.field label="Region" for="l-r" error="locRegion" required><select id="l-r" wire:model="locRegion" class="{{ Ui::CONTROL }} appearance-none pr-8"><option value="">Choose…</option>@foreach ($regions as $r)<option value="{{ $r->id }}">{{ $r->name }}</option>@endforeach</select></x-ui.field>
         <x-ui.field label="County" for="l-c" error="locCounty" required><select id="l-c" wire:model.live="locCounty" class="{{ Ui::CONTROL }} appearance-none pr-8"><option value="">Choose…</option>@foreach ($counties as $c)<option value="{{ $c->id }}">{{ $c->name }}</option>@endforeach</select></x-ui.field>
         <x-ui.field label="Constituency" for="l-k" error="locConstituency" required><select id="l-k" wire:model.live="locConstituency" class="{{ Ui::CONTROL }} appearance-none pr-8" @disabled($constituencies->isEmpty())><option value="">{{ $locCounty ? 'Any' : 'Choose a county first' }}</option>@foreach ($constituencies as $c)<option value="{{ $c->id }}">{{ $c->name }}</option>@endforeach</select></x-ui.field>
+        @else
+        <x-ui.field label="Country" for="loc-country-os/show" error="locCountry" required><input id="loc-country-os/show" type="text" wire:model="locCountry" maxlength="100" class="{{ Ui::CONTROL }}" placeholder="e.g. Rwanda"></x-ui.field>
+        @endif
         <x-ui.field label="Venue" for="l-v" error="locVenue" required><input id="l-v" type="text" wire:model="locVenue" maxlength="255" class="{{ Ui::CONTROL }}" placeholder="e.g. NGCDF Board headquarters"></x-ui.field>
         <x-slot:footer>
             <button type="button" wire:click="$set('showLocation', false)" class="{{ Ui::BTN_NEUTRAL }}">Cancel</button>

@@ -49,7 +49,7 @@
                                 @foreach ($a->locations as $loc)
                                     <li class="flex items-center gap-3 px-5 py-3" wire:key="loc-{{ $loc->id }}">
                                         <span class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0"><i class="fa-solid fa-location-dot text-xs"></i></span>
-                                        <span class="flex-1 min-w-0 text-[13px] text-slate-700">{{ $loc->label() }}@unless ($loc->county_id)<span class="block text-[11px] text-amber-700">No county: DSA is not worked out for this location.</span>@endunless</span>
+                                        <span class="flex-1 min-w-0 text-[13px] text-slate-700">{{ $loc->label() }}@if ($loc->isInternational())<span class="block text-[11px] text-slate-400">International venue</span>@endif@unless ($loc->county_id || $loc->isInternational())<span class="block text-[11px] text-amber-700">No county: DSA is not worked out for this location.</span>@endunless</span>
                                         <button type="button" wire:click="removeLocation({{ $loc->id }})" wire:loading.attr="disabled" class="{{ Ui::BTN_ICON_DANGER }}" aria-label="Remove {{ $loc->label() }}"><i class="fa-solid fa-xmark text-xs"></i></button>
                                     </li>
                                 @endforeach
@@ -58,9 +58,14 @@
                         <form wire:submit="addLocation" class="p-5 {{ $a->locations->isNotEmpty() ? 'border-t border-slate-100 bg-slate-50/50' : '' }}">
                             <p class="text-[12px] font-semibold text-slate-600 mb-3">{{ $a->locations->isEmpty() ? 'Add the venue and location' : 'Add another location' }}</p>
                             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                                <label class="flex items-center gap-2 text-[13px] text-slate-700 sm:col-span-2 lg:col-span-4"><input type="checkbox" wire:model.live="locInternational" class="rounded border-slate-300 text-emerald-600"> International venue (outside Kenya): type the country and venue</label>
+                                @if (! $locInternational)
                                 <x-ui.field label="Region" for="l-r" error="locRegion" required><select id="l-r" wire:model.live="locRegion" class="{{ $sel }}"><option value="">Choose…</option>@foreach ($regions as $r)<option value="{{ $r->id }}">{{ $r->name }}</option>@endforeach</select></x-ui.field>
                                 <x-ui.field label="County" for="l-c" error="locCounty" required><select id="l-c" wire:model.live="locCounty" class="{{ $sel }}"><option value="">Choose…</option>@foreach ($counties as $c)<option value="{{ $c->id }}">{{ $c->name }}</option>@endforeach</select></x-ui.field>
                                 <x-ui.field label="Constituency" for="l-k" error="locConstituency" required><select id="l-k" wire:model.live="locConstituency" class="{{ $sel }}" @disabled($constituencies->isEmpty())><option value="">{{ $locCounty ? 'Any' : 'County first' }}</option>@foreach ($constituencies as $c)<option value="{{ $c->id }}">{{ $c->name }}</option>@endforeach</select></x-ui.field>
+                                @else
+                                <x-ui.field label="Country" for="loc-country-compose" error="locCountry" required><input id="loc-country-compose" type="text" wire:model="locCountry" maxlength="100" class="{{ Ui::CONTROL }}" placeholder="e.g. Rwanda"></x-ui.field>
+                                @endif
                                 <x-ui.field label="Venue" for="l-v" error="locVenue" required><input id="l-v" type="text" wire:model="locVenue" maxlength="255" class="{{ Ui::CONTROL }}" placeholder="e.g. NGCDF Board HQ"></x-ui.field>
                             </div>
                             <div class="mt-3 flex justify-end">

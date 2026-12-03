@@ -9,6 +9,7 @@ use App\Models\Activity;
 use App\Models\County;
 use App\Models\Department;
 use App\Services\ActivityLifecycle;
+use App\Services\DsaCalculator;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 
@@ -127,4 +128,22 @@ it('keeps the builder to memos the Head may still change, and sends the Office o
 
     $this->actingAs($this->hod)->get(route('memos.edit', $memo))->assertForbidden();
     $this->actingAs(ceo())->get(route('memos.create'))->assertRedirect(route('activities.create'));
+});
+
+it('adds an international venue by typing the country and venue, with no Kenyan county or constituency (3 Dec 2026)', function () {
+    $memo = departmentMemo($this->hod);
+
+    Livewire::actingAs($this->hod)->test(Compose::class)
+        ->dispatch('memo-saved', id: $memo->id, created: true)
+        ->set('locInternational', true)
+        ->call('addLocation')->assertHasErrors(['locCountry', 'locVenue'])->assertHasNoErrors(['locRegion', 'locCounty', 'locConstituency'])
+        ->set('locCountry', 'Rwanda')->set('locVenue', 'Kigali Convention Centre')
+        ->call('addLocation')->assertHasNoErrors()->assertSee('Kigali Convention Centre')->assertSee('International venue')
+        ->assertSet('locInternational', false)->assertSet('locCountry', '');
+
+    $location = $memo->locations()->with(['county', 'constituency', 'region'])->whereNotNull('country')->sole();
+    expect($location)->country->toBe('Rwanda')->county_id->toBeNull()->region_id->toBeNull()->constituency_id->toBeNull()
+        ->and($location->label())->toBe('Kigali Convention Centre, Rwanda')
+        ->and(app(DsaCalculator::class)->appliesTo($memo->fresh()))->toBeTrue()
+        ->and($memo->fresh()->load('locations.county', 'locations.constituency', 'locations.region')->locationSummary())->toContain('Kigali Convention Centre, Rwanda');
 });

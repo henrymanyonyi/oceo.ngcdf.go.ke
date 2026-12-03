@@ -89,12 +89,12 @@ class DsaCalculator
         return null;
     }
 
-    /** DSA applies when officers travel: the activity has a location in a county. */
+    /** DSA applies when officers travel: the activity has a location in a county, or an international venue (standard scale rate; costs abroad beyond it are added as cost lines). */
     public function appliesTo(Activity $activity): bool
     {
         $activity->loadMissing('locations');
 
-        return $activity->locations->contains(fn ($l) => $l->county_id !== null);
+        return $activity->locations->contains(fn ($l) => $l->county_id !== null || $l->isInternational());
     }
 
     public function units(Activity $activity, ?ActivityParticipant $participant = null): int

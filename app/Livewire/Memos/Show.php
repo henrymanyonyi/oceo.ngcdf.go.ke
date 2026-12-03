@@ -179,7 +179,7 @@ class Show extends Component
         $this->validate($this->locationRules(), $this->locationMessages(), $this->locationAttributes());
 
         if ($this->attempt(fn () => $editor->addLocation($this->activity, $this->locationData(), Auth::user()), 'Location added.')) {
-            $this->reset(['showLocation', 'locRegion', 'locCounty', 'locConstituency', 'locVenue']);
+            $this->reset(['showLocation', 'locRegion', 'locCounty', 'locConstituency', 'locVenue', 'locInternational', 'locCountry']);
             $this->activity->refresh();
         }
     }

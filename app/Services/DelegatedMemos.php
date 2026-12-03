@@ -485,18 +485,21 @@ class DelegatedMemos
     /** One location: county, constituency and venue (the region from the constituency). */
     private function saveLocation(Activity $memo, array $data, User $hod): void
     {
-        $county = filled($data['county_id'] ?? null) ? County::query()->find($data['county_id']) : null;
-        $constituency = filled($data['constituency_id'] ?? null) ? Constituency::query()->find($data['constituency_id']) : null;
+        $country = filled($data['country'] ?? null) ? mb_substr(trim((string) $data['country']), 0, 100) : null;
+        $county = ! $country && filled($data['county_id'] ?? null) ? County::query()->find($data['county_id']) : null;
+        $constituency = ! $country && filled($data['constituency_id'] ?? null) ? Constituency::query()->find($data['constituency_id']) : null;
         $venue = filled($data['venue'] ?? null) ? trim((string) $data['venue']) : null;
-        $wanted = ['county_id' => $county?->id, 'constituency_id' => $constituency?->id, 'venue' => $venue];
+        $wanted = ['county_id' => $county?->id, 'constituency_id' => $constituency?->id, 'country' => $country, 'venue' => $venue];
         $current = $memo->locations()->first();
 
-        if ($current && $current->only(['county_id', 'constituency_id', 'venue']) == $wanted && $memo->locations()->count() === 1) {
+        if ($current && $current->only(['county_id', 'constituency_id', 'country', 'venue']) == $wanted && $memo->locations()->count() === 1) {
             return;
         }
 
         $memo->locations()->get()->each(fn (ActivityLocation $l) => $this->editor->removeLocation($l, $hod));
-        if ($county || $venue) {
+        if ($country) {
+            $this->editor->addLocation($memo, $wanted, $hod);
+        } elseif ($county || $venue) {
             $this->editor->addLocation($memo, $wanted + ['region_id' => $constituency?->region_id ?? $county?->constituencies()->value('region_id')], $hod);
         }
     }
