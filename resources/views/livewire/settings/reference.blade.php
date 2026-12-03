@@ -58,6 +58,12 @@
 
             @if ($tab === 'costs')
                 <p class="text-[13px] text-slate-500 mb-3">DSA is always computed from the rate table. The scope is the usual basis; each cost line can still be set per participant or shared.</p>
+                <form wire:submit="addCost" class="flex flex-col sm:flex-row gap-2 mb-4">
+                    <input type="text" wire:model="newName" maxlength="255" placeholder="Add a cost type, e.g. Visa processing fees…" class="{{ Ui::CONTROL }} flex-1" aria-label="New cost type">
+                    <select wire:model="newScope" class="{{ $sel }} sm:w-56" aria-label="Usual basis">@foreach (CostScope::cases() as $scope)<option value="{{ $scope->value }}">{{ $scope->label() }}</option>@endforeach</select>
+                    <button type="submit" class="{{ Ui::BTN_PRIMARY }}" wire:loading.attr="disabled" wire:target="addCost"><i class="fa-solid fa-plus text-xs"></i>Add</button>
+                </form>
+                @error('newName')<p class="text-xs text-red-600 -mt-2 mb-3">{{ $message }}</p>@enderror
                 <div class="divide-y divide-slate-100 border border-slate-100 rounded-xl">
                     @foreach ($items as $c)
                         <div class="flex flex-col sm:flex-row sm:items-center gap-3 px-4 py-2.5 {{ $c->is_active ? '' : 'opacity-50' }}" wire:key="c-{{ $c->id }}">

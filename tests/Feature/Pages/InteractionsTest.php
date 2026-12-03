@@ -14,6 +14,7 @@ use App\Livewire\Submit;
 use App\Livewire\Users;
 use App\Models\Activity;
 use App\Models\ActivityCategory;
+use App\Models\CostCategory;
 use App\Models\County;
 use App\Models\Department;
 use App\Models\DsaRate;
@@ -246,4 +247,14 @@ it('sets a department\'s Manager from its own active officers, with no system ac
         ->and(User::query()->where('staff_id', $manager->id)->exists())->toBeFalse();
 
     Livewire::actingAs(headOfDepartment($ict))->test(Reference::class)->call('openManager', $ict->id)->set('managerStaffId', '')->call('saveManager')->assertForbidden();
+});
+
+it('lets a cost type the list does not have be added, with its own code, and refuses a duplicate', function () {
+    $page = Livewire::actingAs(chiefOfStaff())->test(Reference::class)->set('tab', 'costs')
+        ->set('newName', 'Visa processing fees')->set('newScope', 'participant')->call('addCost')->assertHasNoErrors();
+
+    $cost = CostCategory::query()->where('name', 'Visa processing fees')->sole();
+    expect($cost->code)->toBe('visa_processing_fees')->and($cost->is_active)->toBeTrue()->and($cost->group())->toBe('other');
+
+    $page->set('newName', 'Visa processing fees')->call('addCost')->assertHasErrors(['newName']);
 });
