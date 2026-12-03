@@ -196,8 +196,8 @@ describe('references, compliance and budget position by region', function () {
         $this->lifecycle->submitForReview($own, $hod);
 
         $fy = FinancialYear::for(today())->shortLabel();
-        expect($regional->fresh()->memo_number)->toBe("NG-CDF BOARD/RC/CST/001/{$fy}")
-            ->and($own->fresh()->memo_number)->toBe("NG-CDF BOARD/P/001/{$fy}");
+        expect($regional->fresh()->memo_number)->toBe("NG-CDF BOARD/RC/CST/{$fy}/001")
+            ->and($own->fresh()->memo_number)->toBe("NG-CDF BOARD/P/{$fy}/001");
     });
 
     it('holds back a region for its own overdue reports only, and the department for its own', function () {

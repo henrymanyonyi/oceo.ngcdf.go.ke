@@ -33,7 +33,7 @@
                                     @endif
                                 </td>
                                 <td class="{{ Ui::TD }}">{{ $p->is_external || $p->isGroup() ? '—' : ($p->department?->name ?? '—') }}</td>
-                                <td class="{{ Ui::TD }} font-numeric">{!! $p->is_external ? '—' : ($p->job_grade ? e($p->job_grade) : '<span class="text-amber-600">not set</span>') !!}</td>
+                                <td class="{{ Ui::TD }} font-numeric">{!! $p->is_external ? '—' : ($p->job_grade ? e($p->job_grade) : ($p->isUnpaidGroup() ? '<span class="text-slate-400">no pay</span>' : '<span class="text-amber-600">not set</span>')) !!}</td>
                                 <td class="{{ Ui::TD }}">{{ $p->roleLabel() }}</td>
                                 <td class="{{ Ui::TD }} font-numeric whitespace-nowrap">{{ $p->plannedDays($a) }}{{ $p->isPartial($a) ? ' ('.Ui::dateRange($p->startOn($a), $p->endOn($a)).')' : '' }}</td>
                                 <td class="{{ Ui::TD }} text-right whitespace-nowrap">

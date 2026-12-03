@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\ActivityStatus;
 use App\Enums\ParticipantRole;
+use App\Enums\PreparationCapacity;
 use App\Enums\ReviewOffice;
 use App\Enums\SubmissionRoute;
 use App\Exceptions\ActivityWorkflowException;
@@ -58,7 +59,7 @@ class DelegatedMemos
 
     /** The memo fields an officer fills in, as on the memo form. */
     public const FIELDS = [
-        'title', 'purpose', 'expected_outputs', 'justification', 'risks', 'target_audience', 'notes', 'approval_request',
+        'title', 'purpose', 'expected_outputs', 'justification', 'risks', 'notes', 'approval_request', 'memo_from', 'memo_prepared_by', 'source_reference', 'own_reference',
         'activity_category_id', 'category_other', 'activity_type_id', 'start_date', 'days', 'requested_budget',
     ];
 
@@ -76,9 +77,14 @@ class DelegatedMemos
     /**
      * Asks an officer to prepare a memo, or (for a memo returned to them) to correct it, and sends them the link.
      *
+     * $capacity (3 December 2026) says in what capacity the officer prepares it: on behalf of the Head, or for the
+     * officer's own activity. The Head chooses it here; it is kept on the link and the memo and the officer cannot
+     * change it. A new link for a returned memo keeps the memo's capacity. Left out, it is "on behalf of the Head",
+     * as every request was before.
+     *
      * @return array{0: SubmissionLink, 1: string} the link and its URL
      */
-    public function request(User $hod, Staff $staff, ?string $purpose, int $days, ?Activity $memo = null): array
+    public function request(User $hod, Staff $staff, ?string $purpose, int $days, ?Activity $memo = null, ?PreparationCapacity $capacity = null): array
     {
         $this->assertHead($hod);
         if (! $staff->is_active) {
@@ -97,13 +103,15 @@ class DelegatedMemos
             throw new ActivityWorkflowException('A new link for an existing memo can be sent only while it is returned to the officer.');
         }
 
-        [$link, $token] = DB::transaction(function () use ($hod, $staff, $purpose, $days, $memo) {
+        $capacity = $memo?->preparation_capacity ?? $capacity ?? PreparationCapacity::OnBehalfOfHod;
+
+        [$link, $token] = DB::transaction(function () use ($hod, $staff, $purpose, $days, $memo, $capacity) {
             if ($memo) {
                 // One way in at a time: the earlier links to this memo stop working.
                 SubmissionLink::query()->delegated()->where('activity_id', $memo->id)->whereNull('revoked_at')->update(['revoked_at' => now()]);
             }
 
-            return $this->links->create([
+            [$created, $plain] = $this->links->create([
                 'kind' => SubmissionLink::KIND_DELEGATED,
                 'label' => 'Memo request for '.$staff->name,
                 'recipient_name' => $staff->name,
@@ -116,6 +124,10 @@ class DelegatedMemos
                 'expires_at' => now()->addDays($days)->endOfDay(),
                 'max_submissions' => 1,
             ], $hod);
+            // Not one of the fields a link form edits (SubmissionLinkService::editable): set here, by the Head's request only.
+            $created->forceFill(['preparation_capacity' => $capacity])->saveQuietly();
+
+            return [$created, $plain];
         });
 
         $url = route('memo-request.show', ['token' => $token]);
@@ -126,7 +138,9 @@ class DelegatedMemos
             'todo' => 'Open the link, make the changes asked for and submit it again. It works until '.$link->expires_at->format('d M Y').'.',
         ] : [
             'subject' => 'Please prepare an activity memo',
-            'line' => "The Head of {$department} has asked you to prepare an activity memo in OCEO.",
+            'line' => $capacity === PreparationCapacity::ForOfficer
+                ? "The Head of {$department} has asked you to prepare an activity memo of your own in OCEO."
+                : "The Head of {$department} has asked you to prepare an activity memo for them in OCEO.",
             'todo' => 'Open the link to start. It asks for a code sent to you, and works until '.$link->expires_at->format('d M Y').'.',
         ], $url, $memo?->id);
 
@@ -309,12 +323,46 @@ class DelegatedMemos
         });
     }
 
+    /**
+     * Step 1 as it is typed (3 December 2026): changes the officer's memo once it exists, quietly, with whatever is
+     * valid so far. Nothing is created here and nothing is submitted; the first save and every step still go
+     * through saveDetails().
+     *
+     * @param  array<string, mixed>  $attributes  FIELDS only
+     */
+    public function autosaveDetails(SubmissionLink $link, array $attributes): void
+    {
+        $memo = $this->editableMemo($link);
+        $attributes = collect($attributes)->only(self::FIELDS)->except(['start_date', 'days', 'requested_budget'])->all();
+
+        $this->editor->asPreparer($memo, $link->recipient_name, fn () => $this->editor->update($memo, $attributes, $this->head($link)));
+    }
+
     /** @return list<string> warnings, such as an officer near their field-day limit */
     public function addOfficers(SubmissionLink $link, array $staffIds, ParticipantRole $role, ?string $roleOther = null): array
     {
         $memo = $this->editableMemo($link);
 
         return $this->editor->asPreparer($memo, $link->recipient_name, fn () => $this->editor->addStaff($memo, array_map('intval', $staffIds), $role, $this->head($link), roleOther: $roleOther)['warnings']);
+    }
+
+    /**
+     * An external participant, with the same details, days and payment rate as on the Head's own memo page
+     * (ActivityEditor::addExternal), so the memo's Participants annex and budget carry them.
+     *
+     * @param  array<string, mixed>  $data  as ActivityEditor::addExternal()
+     */
+    public function addExternal(SubmissionLink $link, array $data, ParticipantRole $role): void
+    {
+        $memo = $this->editableMemo($link);
+        $this->editor->asPreparer($memo, $link->recipient_name, fn () => $this->editor->addExternal($memo, $data, $role, $this->head($link)));
+    }
+
+    /** Officers added by number without their names, e.g. 10 Fund Account Managers (ActivityEditor::addGroup). */
+    public function addGroup(SubmissionLink $link, array $data, ParticipantRole $role): void
+    {
+        $memo = $this->editableMemo($link);
+        $this->editor->asPreparer($memo, $link->recipient_name, fn () => $this->editor->addGroup($memo, $data, $role, $this->head($link)));
     }
 
     public function removeParticipant(SubmissionLink $link, int $participantId): void
@@ -344,15 +392,57 @@ class DelegatedMemos
         AuditLogger::actingAs($link->recipient_name, fn () => $this->documents->store($memo, $file, ActivityDocument::KIND_OTHER, link: $link));
     }
 
-    /** Submits the memo to the Head of Department; the link no longer opens it for editing. */
-    public function submit(SubmissionLink $link): void
+    /**
+     * Submits the memo to the Head of Department; the link no longer opens it for editing.
+     *
+     * $officerSigns (3 December 2026): the officer signs the memo as its preparer, in their own name, confirmed by a
+     * fresh code sent to their staff-list email and mobile ($code); otherwise the Head signs it when they forward
+     * it. A memo for the officer's own activity is always signed by the officer; for one on behalf of the Head the
+     * officer chooses (null: they chose nothing, so the Head signs).
+     */
+    public function submit(SubmissionLink $link, ?bool $officerSigns = null, ?string $code = null): void
     {
-        DB::transaction(function () use ($link) {
+        $memo = $this->editableMemo(SubmissionLink::query()->findOrFail($link->id));
+        $capacity = $memo->preparation_capacity ?? $link->preparation_capacity ?? PreparationCapacity::OnBehalfOfHod;
+        $signs = $capacity->officerChoosesSigner() ? (bool) $officerSigns : true;
+
+        // Before the transaction: a wrong code is counted for good, even though the submission then fails.
+        if ($signs) {
+            $this->confirmSigning($link, (string) $code);
+        }
+
+        DB::transaction(function () use ($link, $signs) {
             $link = SubmissionLink::query()->lockForUpdate()->findOrFail($link->id);
             $memo = $this->editableMemo($link);
-            AuditLogger::actingAs($link->recipient_name, fn () => $this->lifecycle->submitToHod($memo, $link->recipient_name));
+            $staff = $link->staff ?? throw new ActivityWorkflowException('The officer is no longer on the staff list.');
+
+            AuditLogger::actingAs($link->recipient_name, fn () => $this->lifecycle->submitToHod($memo, $link->recipient_name, $signs ? $staff : null));
             $link->forceFill(['completed_at' => now(), 'submissions_count' => $link->submissions_count + 1])->saveQuietly();
         });
+    }
+
+    /** Sends the officer a fresh code to sign the memo (the same code flow as opening the link). */
+    public function sendSigningCode(SubmissionLink $link): array
+    {
+        $this->editableMemo($link);
+
+        return $this->sendCode($link);
+    }
+
+    /**
+     * Signing needs a code confirmed just now, not only the code that opened the page hours ago: it is checked
+     * (five tries) and must have been entered within the last ten minutes.
+     */
+    private function confirmSigning(SubmissionLink $link, string $code): void
+    {
+        if (! config('activities.signing.step_up', true)) {
+            return;
+        }
+        if (trim($code) === '') {
+            throw new ActivityWorkflowException('To sign the memo, enter the code sent to you. Ask for a new code if needed.');
+        }
+
+        $this->verify($link, $code);
     }
 
     /** The memo the link opens, if it may be changed now. */
@@ -385,6 +475,8 @@ class DelegatedMemos
             'submitted_by_email' => $link->recipient_email,
             'submitted_by_phone' => $link->recipient_phone,
         ], $hod, $link->recipient_name));
+        // The capacity is the Head's, set here and never from what the officer sends (not a fillable field).
+        $memo->forceFill(['preparation_capacity' => $link->preparation_capacity ?? PreparationCapacity::OnBehalfOfHod])->saveQuietly();
         $link->forceFill(['activity_id' => $memo->id])->saveQuietly();
 
         return $memo;

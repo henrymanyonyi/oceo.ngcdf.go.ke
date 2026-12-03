@@ -31,3 +31,17 @@ body.font-sans .font-display {
 .overflow-x-auto {
     position: relative;
 }
+
+/* The memo's formatted text (components/ui/rich-text, App\Support\RichText): the editor and everywhere the
+   text is shown. Tailwind's reset removes list marks and table borders, so they are put back here. */
+.rt p { margin: 0 0 0.5rem; }
+.rt h3 { font-weight: 700; font-size: 1em; margin: 0.75rem 0 0.35rem; }
+.rt h4 { font-weight: 600; font-size: 1em; margin: 0.6rem 0 0.3rem; }
+.rt ul { list-style: disc; margin: 0 0 0.5rem 1.25rem; padding: 0; }
+.rt ol { list-style: decimal; margin: 0 0 0.5rem 1.25rem; padding: 0; }
+.rt li { margin: 0 0 0.2rem; }
+.rt blockquote { margin: 0 0 0.5rem 1rem; padding-left: 0.75rem; border-left: 3px solid #e2e8f0; }
+.rt table { border-collapse: collapse; width: 100%; margin: 0.25rem 0 0.6rem; }
+.rt th, .rt td { border: 1px solid #94a3b8; padding: 0.25rem 0.5rem; vertical-align: top; min-width: 2rem; }
+.rt th { background: #f1f5f9; font-weight: 600; text-align: left; }
+.rt-editor:focus { outline: none; }

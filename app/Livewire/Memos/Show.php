@@ -138,7 +138,7 @@ class Show extends Component
     public function discard(ActivityLifecycle $lifecycle): void
     {
         if ($this->attempt(fn () => $lifecycle->discardDraft($this->activity, Auth::user()))) {
-            session()->flash('notify', ['type' => 'success', 'message' => 'Draft discarded.']);
+            session()->flash('notify', ['type' => 'success', 'message' => 'Draft deleted.']);
             $this->redirectRoute('memos.index', navigate: true);
         }
     }

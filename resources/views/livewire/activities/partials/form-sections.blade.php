@@ -10,7 +10,7 @@
                                 <button type="button" wire:click="removeSection({{ $i }})" class="{{ Ui::BTN_ICON_DANGER }} mt-6" aria-label="Remove this section"><i class="fa-solid fa-xmark text-xs"></i></button>
                             </div>
                             <x-ui.field label="Section text" for="sec-b-{{ $i }}" error="memo_sections.{{ $i }}.body" required>
-                                <textarea id="sec-b-{{ $i }}" wire:model="memo_sections.{{ $i }}.body" rows="3" class="{{ Ui::CONTROL }}"></textarea>
+                                <x-ui.rich-text :model="'memo_sections.'.$i.'.body'" id="sec-b-{{ $i }}" height="6rem" />
                             </x-ui.field>
                         </div>
                     @endforeach

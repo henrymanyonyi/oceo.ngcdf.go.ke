@@ -3,22 +3,28 @@
 use App\Contracts\SmsGateway;
 use App\Enums\ActivityStatus;
 use App\Enums\ParticipantRole;
+use App\Enums\PreparationCapacity;
 use App\Enums\ReviewOffice;
+use App\Enums\SigningAction;
 use App\Exceptions\ActivityWorkflowException;
 use App\Livewire\MemoRequest;
+use App\Livewire\Memos\Board;
 use App\Livewire\Memos\Show as MemoPage;
 use App\Mail\AlertMessage;
+use App\Models\Activity;
 use App\Models\ActivityCategory;
 use App\Models\Constituency;
 use App\Models\CostCategory;
 use App\Models\County;
 use App\Models\Department;
 use App\Models\OutboundMessage;
+use App\Models\SigningEvent;
 use App\Models\Staff;
 use App\Models\SubmissionLink;
 use App\Services\ActivityEditor;
 use App\Services\ActivityLifecycle;
 use App\Services\DelegatedMemos;
+use App\Services\MemoDocument;
 use App\Services\MemoTracker;
 use App\Services\SubmissionLinkService;
 use Database\Seeders\SettingsSeeder;
@@ -26,6 +32,7 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
+use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 
 /** Keeps every SMS sent during a delegated-memo test. */
@@ -79,6 +86,14 @@ function openAsOfficer(object $test, SubmissionLink $link): void
 {
     $test->memos->sendCode($link);
     $test->memos->verify($link->fresh(), codeFrom($test->sms));
+}
+
+/** The officer's page, opened with the code confirmed. */
+function openAsOfficerPage(object $test, string $url): Testable
+{
+    $page = Livewire::withCookie(config('privacy.cookie'), visitorPrivacyConsent())->test(MemoRequest::class, ['token' => basename($url)])->call('sendCode');
+
+    return $page->set('code', codeFrom($test->sms))->call('verify');
 }
 
 /** @return array<string, mixed> */
@@ -278,7 +293,7 @@ it('takes the officer through the memo page: code, details, team, cost and submi
         ->assertSee('The Kisumu network visits')
         ->assertSee('Continue to step 2')->assertSee('Opens when the required fields in step 1 are filled in.')
         // Step 1: the required fields are needed before step 2 opens, as on the Head's own memo.
-        ->set('title', $details['title'])->call('continueToDates')->assertHasErrors(['purpose', 'justification', 'expected_outputs', 'risks', 'approval_request'])->assertHasNoErrors(['target_audience', 'notes'])->assertSet('aboutDone', false)
+        ->set('title', $details['title'])->call('continueToDates')->assertHasErrors(['purpose', 'justification', 'expected_outputs', 'risks', 'approval_request'])->assertHasNoErrors(['notes'])->assertSet('aboutDone', false)
         ->fill(memoAbout(['title' => $details['title'], 'purpose' => $details['purpose'], 'justification' => $details['justification']]))
         ->call('continueToDates')->assertHasNoErrors()->assertSet('aboutDone', true)->assertDispatched('builder-go', id: 'step-dates')
         ->set('start_date', $details['start_date'])->set('end_date', Carbon::parse($details['start_date'])->addDays(2)->toDateString())
@@ -295,9 +310,189 @@ it('takes the officer through the memo page: code, details, team, cost and submi
         ->assertSee('DSA 4 nights')
         // Changing the days saves at once and recalculates the allowances: 5 days pay 6 nights.
         ->set('end_date', Carbon::parse($details['start_date'])->addDays(4)->toDateString())->assertHasNoErrors()->assertSee('DSA 6 nights')
-        ->set('confirmSubmit', true)->call('submit')->assertSee('Submitted');
+        ->set('confirmSubmit', true)->call('submit')->assertHasErrors(['signer'])
+        ->set('signer', 'hod')->call('submit')->assertSee('Submitted');
 
     $memo = SubmissionLink::query()->delegated()->sole()->memo;
     expect($memo->status)->toBe(ActivityStatus::WithHod)->and($memo->participants()->count())->toBe(1)
         ->and($memo->costs()->whereHas('category', fn ($q) => $q->where('code', 'fuel'))->value('estimated_amount'))->toBe('8000.00');
+});
+
+// ── Preparation capacity, FROM / PREPARED BY, officer signing and participants (3 December 2026) ──
+
+/** A memo an officer has saved (details and a team mate), not yet submitted, under the capacity the Head chose. */
+function preparedUnderCapacity(object $test, PreparationCapacity $capacity, array $details = []): array
+{
+    [$link] = $test->memos->request($test->hod, $test->officer, 'The Kisumu network visits', 7, capacity: $capacity);
+    openAsOfficer($test, $link);
+    $memo = $test->memos->saveDetails($link->fresh(), delegatedDetails($details));
+    $test->memos->addOfficers($link->fresh(), [$test->teamMate->id], ParticipantRole::Lead);
+
+    return [$link->fresh(), $memo->fresh()];
+}
+
+/** The memo, as the Head would forward it: reference and issue date given. */
+function forwardedByHead(object $test, $memo): void
+{
+    app(ActivityEditor::class)->update($memo->fresh(), ['source_reference' => 'NG-CDF BOARD/ICT/010/2026', 'issued_on' => today()->toDateString()], $test->hod);
+    app(ActivityLifecycle::class)->submitForReview($memo->fresh(), $test->hod, ReviewOffice::ChiefOfStaff);
+}
+
+it('makes the Head say in what capacity the officer prepares the memo, and keeps it from the officer', function () {
+    $page = Livewire::actingAs($this->hod)->test(Board::class)->call('openRequest')->call('pickRequestStaff', $this->officer->id);
+
+    $page->call('sendRequest')->assertHasErrors(['requestCapacity']);
+    expect(SubmissionLink::query()->delegated()->count())->toBe(0);
+
+    $page->set('requestCapacity', 'for_officer')->call('sendRequest')->assertHasNoErrors();
+    $link = SubmissionLink::query()->delegated()->sole();
+    expect($link->preparation_capacity)->toBe(PreparationCapacity::ForOfficer);
+
+    // Whatever the officer's page sends, the memo takes the Head's choice (the field is not one the officer can write).
+    openAsOfficer($this, $link);
+    $memo = $this->memos->saveDetails($link->fresh(), delegatedDetails(['preparation_capacity' => 'on_behalf_of_hod']));
+    expect($memo->fresh()->preparation_capacity)->toBe(PreparationCapacity::ForOfficer);
+    // A new link for the returned memo keeps it too.
+    expect($this->memos->request($this->hod, $this->officer, null, 7)[0]->preparation_capacity)->toBe(PreparationCapacity::OnBehalfOfHod);
+});
+
+it('prefills FROM and PREPARED BY from the request, lets the officer change them, and prints them on the memo', function () {
+    [$link] = $this->memos->request($this->hod, $this->officer, null, 7, capacity: PreparationCapacity::OnBehalfOfHod);
+    $page = Livewire::withCookie(config('privacy.cookie'), visitorPrivacyConsent())->test(MemoRequest::class, ['token' => basename($link->plainToken())])
+        ->call('sendCode')->set('code', codeFrom($this->sms))->call('verify')
+        ->assertSet('memo_from', $this->hod->signingDesignation())->assertSet('memo_prepared_by', 'Kevin Preparer')
+        ->assertSee('data-capacity="on_behalf_of_hod"', false);
+
+    $details = delegatedDetails();
+    $page->fill(memoAbout(['title' => $details['title'], 'purpose' => $details['purpose'], 'justification' => $details['justification'], 'memo_from' => 'Ag. Director, ICT', 'memo_prepared_by' => 'Jane Wanjiru']))
+        ->set('memo_from', '')->call('continueToDates')->assertHasErrors(['memo_from'])
+        ->set('memo_from', 'Ag. Director, ICT')->call('continueToDates')->assertHasNoErrors();
+
+    $memo = $this->memos->saveDetails($link->fresh(), $details + ['memo_from' => 'Ag. Director, ICT', 'memo_prepared_by' => 'Jane Wanjiru'])->fresh();
+    $data = app(MemoDocument::class)->data($memo);
+
+    expect($memo->memo_from)->toBe('Ag. Director, ICT')->and($memo->memo_prepared_by)->toBe('Jane Wanjiru')
+        ->and($data['from'])->toBe('Ag. Director, ICT');
+
+    // For the officer's own activity the default FROM is their own post, not the Head's.
+    [$own] = $this->memos->request($this->hod, Staff::factory()->create(['name' => 'Own Activity', 'email' => 'own.activity@ngcdf.go.ke', 'phone' => '0722000444', 'department_id' => $this->ict->id]), null, 7, capacity: PreparationCapacity::ForOfficer);
+    $ownPage = Livewire::withCookie(config('privacy.cookie'), visitorPrivacyConsent())->test(MemoRequest::class, ['token' => basename($own->plainToken())])
+        ->call('sendCode')->set('code', codeFrom($this->sms))->call('verify');
+    expect($ownPage->get('memo_from'))->not->toBe($this->hod->signingDesignation())->and($ownPage->get('memo_prepared_by'))->toBe('Own Activity');
+});
+
+it('lets the officer sign in their own name on a memo prepared for the Head, and keeps that signature when the Head forwards it', function () {
+    [$link, $memo] = preparedUnderCapacity($this, PreparationCapacity::OnBehalfOfHod, ['memo_prepared_by' => 'Kevin Preparer']);
+    $this->memos->submit($link, true);
+
+    $memo = $memo->fresh();
+    $event = SigningEvent::query()->where('activity_id', $memo->id)->sole();
+    expect($memo->officer_signs)->toBeTrue()->and($event->user_id)->toBeNull()->and($event->staff_id)->toBe($this->officer->id)
+        ->and($event->action)->toBe(SigningAction::Prepared)->and($event->signer_name)->toBe('Kevin Preparer');
+
+    forwardedByHead($this, $memo);
+
+    $prepared = collect(app(MemoDocument::class)->data($memo->fresh())['signatures'])->firstWhere('label', 'Prepared by');
+    expect($prepared['name'])->toBe('Kevin Preparer')->and($prepared['designation'])->toContain('on behalf of')
+        ->and($prepared['signed']['valid'])->toBeTrue()->and($prepared['signed']['by_code'])->toBeTrue();
+    // The Head's forwarding is recorded as theirs, but does not replace the officer's signature on the memo.
+    expect(SigningEvent::query()->where('activity_id', $memo->id)->whereNotNull('user_id')->count())->toBe(1);
+});
+
+it('leaves the signing to the Head when the officer chooses so, and says who prepared the memo', function () {
+    [$link, $memo] = preparedUnderCapacity($this, PreparationCapacity::OnBehalfOfHod);
+    $this->memos->submit($link, false);
+    expect($memo->fresh()->officer_signs)->toBeFalse()->and(SigningEvent::query()->count())->toBe(0);
+
+    forwardedByHead($this, $memo);
+
+    $prepared = collect(app(MemoDocument::class)->data($memo->fresh())['signatures'])->firstWhere('label', 'Prepared by');
+    expect($prepared['name'])->toBe($this->hod->name)->and($prepared['prepared_note'])->toContain('Prepared for the Head of Department by')->toContain('Kevin Preparer')
+        ->and($prepared['signed']['valid'])->toBeTrue()->and($prepared['signed']['by_code'])->toBeFalse();
+});
+
+it('always has the officer sign a memo for their own activity, whatever the page sends', function () {
+    [$link, $memo] = preparedUnderCapacity($this, PreparationCapacity::ForOfficer);
+    $this->memos->submit($link, false);
+
+    $prepared = collect(app(MemoDocument::class)->data($memo->fresh())['signatures'])->firstWhere('label', 'Prepared by');
+    expect($memo->fresh()->officer_signs)->toBeTrue()->and($prepared['name'])->toBe('Kevin Preparer')
+        ->and($prepared['designation'])->not->toContain('on behalf of')->and($prepared['signed']['valid'])->toBeTrue();
+});
+
+it('asks the officer for a fresh code before they sign, and counts a wrong one', function () {
+    config(['activities.signing.step_up' => true]);
+    [$link, $memo] = preparedUnderCapacity($this, PreparationCapacity::ForOfficer);
+
+    expect(fn () => $this->memos->submit($link->fresh(), true, ''))->toThrow(ActivityWorkflowException::class, 'enter the code');
+    $this->memos->sendSigningCode($link->fresh());
+    $code = codeFrom($this->sms);
+    expect(fn () => $this->memos->submit($link->fresh(), true, $code === '000000' ? '111111' : '000000'))->toThrow(ActivityWorkflowException::class, 'not right')
+        ->and($link->fresh()->otp_attempts)->toBe(1)->and($memo->fresh()->status)->toBe(ActivityStatus::Draft);
+
+    $this->memos->submit($link->fresh(), true, $code);
+    expect($memo->fresh()->status)->toBe(ActivityStatus::WithHod)->and(SigningEvent::query()->sole()->auth_method)->toBe('link_code');
+});
+
+it('shows the signature as outdated once the memo changes after the officer signed', function () {
+    [$link, $memo] = preparedUnderCapacity($this, PreparationCapacity::ForOfficer);
+    $this->memos->submit($link, true);
+    app(ActivityEditor::class)->update($memo->fresh(), ['purpose' => 'A different purpose altogether.'], $this->hod);
+
+    $prepared = collect(app(MemoDocument::class)->data($memo->fresh())['signatures'])->firstWhere('label', 'Prepared by');
+    expect($prepared['signed']['valid'])->toBeFalse();
+});
+
+it('gives the officer external participants and groups by number, as on the Head\'s own memo page, and prints them on the memo', function () {
+    [$link, $memo] = preparedUnderCapacity($this, PreparationCapacity::OnBehalfOfHod);
+    $page = Livewire::withCookie(config('privacy.cookie'), visitorPrivacyConsent())->test(MemoRequest::class, ['token' => basename($link->plainToken())])
+        ->call('sendCode')->set('code', codeFrom($this->sms))->call('verify')
+        ->assertSee('Add an external participant')->assertSee('Add a group by number');
+
+    $page->call('openExternal')->set('externalName', 'Dr. Jane Consultant')->set('externalOrganisation', 'KICD')->set('role', 'member')->call('addExternal')->assertHasNoErrors()
+        ->set('groupLabel', 'Fund Account Managers')->set('groupCount', '10')->set('groupGrade', '6')->set('role', 'member')->call('addGroup')->assertHasNoErrors();
+
+    $memo = $memo->fresh();
+    expect($memo->participants()->where('is_external', true)->where('external_name', 'Dr. Jane Consultant')->exists())->toBeTrue()
+        ->and($memo->participants()->where('group_label', 'Fund Account Managers')->value('headcount'))->toBe(10);
+
+    $html = view('memos.document', app(MemoDocument::class)->data($memo))->render();
+    expect($html)->toContain('Dr. Jane Consultant')->toContain('Fund Account Managers');
+});
+
+it('does not let the participants of another link or a submitted memo be changed through the officer page', function () {
+    [$link, $memo] = preparedUnderCapacity($this, PreparationCapacity::OnBehalfOfHod);
+    $this->memos->submit($link, false);
+
+    expect(fn () => $this->memos->addGroup($link->fresh(), ['group_label' => 'Late', 'headcount' => 3, 'job_grade' => '6'], ParticipantRole::Member))->toThrow(ActivityWorkflowException::class);
+});
+
+it('autosaves the officer\'s step 1 once the memo exists, and never before', function () {
+    [$link, $url] = $this->memos->request($this->hod, $this->officer, 'Autosave check', 7);
+    $page = openAsOfficerPage($this, $url);
+    $page->set('title', 'Typed before the first save')->call('autosave');
+    expect(Activity::query()->count())->toBe(0);
+
+    $this->memos->saveDetails($link->fresh(), delegatedDetails());
+    $page = openAsOfficerPage($this, $url);
+    $page->set('justification', '<p>Typed later</p>')->set('memo_from', 'Officer A')->call('autosave')->assertHasNoErrors();
+
+    expect(Activity::sole())->justification->toBe('<p>Typed later</p>')->memo_from->toBe('Officer A');
+});
+
+it('lets the officer type the memo number or leave it to the system (3 Dec 2026)', function () {
+    [$link, $memo] = preparedUnderCapacity($this, PreparationCapacity::OnBehalfOfHod);
+    $page = Livewire::withCookie(config('privacy.cookie'), visitorPrivacyConsent())->test(MemoRequest::class, ['token' => basename($link->plainToken())])
+        ->call('sendCode')->set('code', codeFrom($this->sms))->call('verify')
+        ->assertSee('Let the system give it')->assertSee('I will type it');
+
+    // Typing is chosen but left empty: refused. Then typed: kept as it is, and the memo takes no system number.
+    $page->set('reference_mode', 'own')->set('source_reference', '')->call('autosave');
+    expect($memo->fresh()->own_reference)->toBeFalse();
+    $page->set('source_reference', 'ICT/Kisumu/2026/7')->call('autosave');
+    expect($memo->fresh())->own_reference->toBeTrue()->source_reference->toBe('ICT/Kisumu/2026/7')->memoReference()->toBe('ICT/Kisumu/2026/7');
+
+    // Back to the system's number.
+    $page->set('reference_mode', 'system')->call('autosave');
+    expect($memo->fresh())->own_reference->toBeFalse()->source_reference->toBeNull();
 });

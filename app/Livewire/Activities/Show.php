@@ -560,7 +560,7 @@ class Show extends Component
     public function discard(ActivityLifecycle $lifecycle): void
     {
         if ($this->attempt(fn () => $lifecycle->discardDraft($this->activity, $this->user()))) {
-            session()->flash('notify', ['type' => 'success', 'message' => 'Draft discarded.']);
+            session()->flash('notify', ['type' => 'success', 'message' => 'Draft deleted.']);
             $this->redirectRoute('activities.index', navigate: true);
         }
     }
@@ -672,7 +672,7 @@ class Show extends Component
         $this->validate([
             'groupLabel' => ['required', 'string', 'max:255'],
             'groupCount' => ['required', 'integer', 'min:1', 'max:500'],
-            'groupGrade' => ['required', new DsaGrade(EmploymentType::Attachee)],
+            'groupGrade' => $this->groupGrade === ActivityParticipant::NO_PAY ? ['required'] : ['required', new DsaGrade(EmploymentType::Attachee)],
             ...$this->roleRules(),
             'reason' => [$this->activity->status->requiresAmendment() ? 'required' : 'nullable', 'string', 'max:1000'],
         ], [], ['groupLabel' => 'who they are', 'groupCount' => 'number', 'groupGrade' => 'DSA scale', 'roleOther' => 'role']);

@@ -6,6 +6,7 @@ use App\Enums\ActivityStatus;
 use App\Enums\ReviewOffice;
 use App\Models\Activity;
 use App\Models\ReportReceipt;
+use App\Models\User;
 use App\Notifications\ActivityAlert;
 use App\Services\ActivityLifecycle;
 use App\Services\Alerts;
@@ -41,10 +42,20 @@ class DailyActivityChecks extends Command
         $pending = Activity::query()->status(ActivityStatus::UnderReview, ActivityStatus::AwaitingDecision)->get();
         $since = $memos->lastMoves($pending->pluck('id'));
         $days = $settings->int('memo_review_reminder_working_days');
+        // The reminder (email and SMS) goes only for a memo that is in the recipient's own "needs my action" list
+        // right now: the same queries as the menu badge (MemoTracker), so a message never points at an empty menu.
         $late = $pending->filter(fn (Activity $a) => isset($since[$a->id]) && $memos->isTooLong($since[$a->id]));
-        $late->each(fn (Activity $a) => $a->status === ActivityStatus::AwaitingDecision
-            ? $alerts->toCeo(ActivityAlert::pendingTooLong($a, $days))
-            : $alerts->toOffice($a->review_office ?? ReviewOffice::AssistantChiefOfStaff, ActivityAlert::pendingTooLong($a, $days)));
+        $late->each(function (Activity $a) use ($alerts, $memos, $days): void {
+            $tab = $a->status === ActivityStatus::AwaitingDecision ? 'awaiting' : 'mine';
+            $role = $a->status === ActivityStatus::AwaitingDecision
+                ? User::ROLE_CEO
+                : ($a->review_office ?? ReviewOffice::AssistantChiefOfStaff)->role();
+
+            $holders = User::query()->role($role)->where('is_active', true)->get()
+                ->filter(fn (User $u) => $memos->query($u, $tab)->whereKey($a->id)->exists());
+
+            $alerts->toUsers($holders, ActivityAlert::pendingTooLong($a, $days));
+        });
 
         $this->info("{$started} started, {$completed} completed, {$overdue->count()} reports overdue, {$late->count()} memos pending too long.");
 

@@ -11,7 +11,8 @@ use Illuminate\Database\Eloquent\Builder;
  * hiding a menu: every screen that lists or searches staff goes through here.
  *
  *  - The full directory, browsable and searchable by email: the CEO and the System Administrator
- *    (`staff.directory`), who maintain the HR register.
+ *    (`staff.directory`), and the Head of the department that keeps the staff register (App\Services\StaffRecords::mayRegister),
+ *    who maintain the HR register.
  *  - Everyone else, in a team picker: search first, by name or PF number (forPicker()); nobody is
  *    listed before they type. The Office of the CEO may also list a department or duty station it chooses.
  *  - A delegated officer preparing a memo (no account): search by name or PF number only.
@@ -22,7 +23,7 @@ class StaffVisibility
 
     public function seesDirectory(?User $user): bool
     {
-        return (bool) $user?->can('staff.directory');
+        return $user !== null && ($user->can('staff.directory') || app(StaffRecords::class)->mayRegister($user));
     }
 
     /** A Head of Department (or a Regional Coordinator later): limited to their own unit. */

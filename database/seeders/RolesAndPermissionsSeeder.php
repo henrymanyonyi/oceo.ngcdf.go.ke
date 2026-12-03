@@ -42,6 +42,7 @@ class RolesAndPermissionsSeeder extends Seeder
         'instructions.send' => 'Instruct Finance (imprest) and Procurement (tickets) to act on an approved memo',
         'instructions.action' => 'Acknowledge and complete the CEO\'s instructions addressed to their own department',
         'workplans.prepare' => 'Prepare their own department\'s workplan and budget estimates and submit them to the CEO',
+        'staff.register' => 'Register and correct staff on the staff list (System Administrator; the Head of the department that keeps the staff register, set in Settings › Thresholds)',
         'staff.directory' => 'Open the staff list: every officer, searchable by email, with import, corrections and position or access changes',
         'signatures.verify' => 'See the officers\' signatures and deactivate one that must no longer be used',
         'compliance.override' => 'Allow one memo to be submitted while its department has overdue activity reports, with a reason',
@@ -58,7 +59,7 @@ class RolesAndPermissionsSeeder extends Seeder
             'activities.postpone', 'activities.cancel', 'activities.execute', 'activities.close',
             'reference.manage', 'links.manage', 'reports.export', 'users.manage', 'audit.view',
             'memos.originate', 'memos.review', 'staff.add', 'budgets.prepare', 'budgets.approve',
-            'instructions.send', 'instructions.action', 'staff.reassign', 'workplans.prepare', 'compliance.override', 'staff.directory', 'signatures.verify',
+            'instructions.send', 'instructions.action', 'staff.reassign', 'workplans.prepare', 'compliance.override', 'staff.directory', 'staff.register', 'signatures.verify',
         ],
         User::ROLE_CHIEF_OF_STAFF => [
             'activities.view', 'activities.manage', 'activities.submit', 'decisions.record', 'directives.manage',
@@ -73,16 +74,18 @@ class RolesAndPermissionsSeeder extends Seeder
         // Settings, configuration and logs; no activities.view, so no activity, dashboard or report
         // other than the access and audit log (CEO's approval, 11 October 2026).
         User::ROLE_ADMIN => [
-            'reference.manage', 'users.manage', 'audit.view', 'reports.export', 'staff.reassign', 'staff.directory', 'signatures.verify',
+            'reference.manage', 'users.manage', 'audit.view', 'reports.export', 'staff.reassign', 'staff.directory', 'staff.register', 'signatures.verify',
         ],
         // Their own department's memos only: prepare, submit, correct and follow them to the
         // CEO's decision. No activities.view, so no register, dashboard, calendar or report.
         // instructions.action: the Heads of Finance and Procurement receive the CEO's instructions on
         // approved memos (instruction sheet only, never the memo; App\Models\ActionInstruction::scopeFor).
         // staff.add: a missing officer is added or imported from the memo's team; only staff.directory opens the staff list.
+        // staff.register (3 December 2026): held by every Head, but only the Head of the department that keeps the staff register
+        // (Settings › Thresholds, App\Services\StaffRecords::keepsRegister) may use it: they register and correct staff on the staff list.
         // workplans.prepare: their own department's workplan and budget estimates only (App\Services\Budgeting).
         User::ROLE_HOD => [
-            'memos.originate', 'staff.add', 'instructions.action', 'workplans.prepare',
+            'memos.originate', 'staff.add', 'staff.register', 'instructions.action', 'workplans.prepare',
         ],
         // Their own region's memos and workplan only (November 2026, CEO's approval): prepared from the region's
         // approved workplan and sent along the same routes as a Head's. No activities.view, no staff list.

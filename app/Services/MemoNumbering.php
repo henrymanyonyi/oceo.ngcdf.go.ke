@@ -15,11 +15,13 @@ use Illuminate\Support\Str;
  * then stays with it for good, through returns and resubmissions. Each sequence row is locked
  * while its next number is taken, and activities.memo_number is unique, so two memos submitted
  * at once never share a number. Default format follows the references departments already type:
- * NG-CDF BOARD/ICT/001/2026-27; a region's memos have their own sequence, NG-CDF BOARD/RC/CST/001/2026-27.
+ * NG-CDF BOARD/ICT/2026-27/001 (from 3 December 2026; earlier ones read .../001/2026-27 and never change); a region's
+ * memos have their own sequence, NG-CDF BOARD/RC/CST/2026-27/001. An officer asked to raise a memo may type their own
+ * number instead (activities.own_reference): such a memo takes no system number and uses none of the sequence.
  */
 class MemoNumbering
 {
-    public const DEFAULT_FORMAT = 'NG-CDF BOARD/{unit}/{seq}/{fy}';
+    public const DEFAULT_FORMAT = 'NG-CDF BOARD/{unit}/{fy}/{seq}';
 
     public function __construct(private AppSettings $settings) {}
 
@@ -27,10 +29,13 @@ class MemoNumbering
     public function assign(Activity $activity): ?string
     {
         return DB::transaction(function () use ($activity): ?string {
-            $row = Activity::query()->whereKey($activity->id)->lockForUpdate()->toBase()->first(['memo_number', 'organising_department_id', 'originating_region_id']);
+            $row = Activity::query()->whereKey($activity->id)->lockForUpdate()->toBase()->first(['memo_number', 'organising_department_id', 'originating_region_id', 'own_reference', 'source_reference']);
 
             if ($row->memo_number) {
                 return $activity->memo_number = $row->memo_number;
+            }
+            if ($row->own_reference && filled($row->source_reference)) {
+                return null; // the officer's own number stands; the system's sequence is not used
             }
             // A Regional Coordinator's memo is numbered in its region's own sequence, apart from its department's.
             if ($row->originating_region_id) {

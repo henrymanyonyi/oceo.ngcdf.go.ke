@@ -80,7 +80,7 @@
         <x-ui.field label="Who they are" for="gr-l" error="groupLabel" required><input id="gr-l" type="text" wire:model="groupLabel" maxlength="255" class="{{ Ui::CONTROL }}" placeholder="e.g. Fund Account Managers (FAMs)"></x-ui.field>
         <div class="grid grid-cols-2 gap-3">
             <x-ui.field label="Number" for="gr-n" error="groupCount" required><input id="gr-n" type="number" min="1" max="500" wire:model="groupCount" class="{{ Ui::CONTROL }} font-numeric" placeholder="10"></x-ui.field>
-            <x-ui.field label="DSA scale" for="gr-g" error="groupGrade" required><select id="gr-g" wire:model="groupGrade" class="{{ $sel }}"><option value="">Choose…</option>@foreach ($grades as $g)<option value="{{ $g }}">{{ $g === 'INTERN' ? 'INTERN (attachees)' : 'Scale '.$g }}</option>@endforeach</select></x-ui.field>
+            <x-ui.field label="DSA scale" for="gr-g" error="groupGrade" required hint="Choose No pay for a group that takes part without DSA."><select id="gr-g" wire:model="groupGrade" class="{{ $sel }}"><option value="">Choose…</option><option value="NONE">No pay (no DSA)</option>@foreach ($grades as $g)<option value="{{ $g }}">{{ $g === 'INTERN' ? 'INTERN (attachees)' : 'Scale '.$g }}</option>@endforeach</select></x-ui.field>
         </div>
         <x-memo.role-select id="gr-r" />
         <p class="text-[12px] text-slate-500">Nobody is named, so availability and field days are not checked for them.</p>

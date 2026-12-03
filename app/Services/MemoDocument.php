@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\ActivityStatus;
 use App\Enums\CostMethod;
 use App\Enums\DecisionMode;
+use App\Enums\PreparationCapacity;
 use App\Enums\RateUnit;
 use App\Enums\SigningAction;
 use App\Models\Activity;
@@ -15,7 +16,9 @@ use App\Models\DsaRate;
 use App\Models\User;
 use App\Support\DocumentFont;
 use App\Support\DsaPeriod;
+use App\Support\FileName;
 use App\Support\Money;
+use App\Support\RichText;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Barryvdh\DomPDF\PDF as DomPdf;
 use Illuminate\Support\Carbon;
@@ -122,7 +125,7 @@ class MemoDocument
                 $add('No location has a county, so no DSA is included. Add the county if officers travel.', false);
             } else {
                 $dsaPeople = $activity->costs->where('is_computed', true)->pluck('activity_participant_id')->all();
-                foreach ($staff->reject(fn (ActivityParticipant $p) => in_array($p->id, $dsaPeople, true)) as $p) {
+                foreach ($staff->reject(fn (ActivityParticipant $p) => $p->isUnpaidGroup() || in_array($p->id, $dsaPeople, true)) as $p) {
                     $grade = DsaRate::gradeFor($p->job_grade ?? $p->staff?->job_grade, $p->staff?->employment_type);
                     $add("No DSA rate was found for {$p->displayName()} (job grade ".($grade ?: 'not set').'), so no DSA is included for them.', false);
                 }
@@ -181,7 +184,7 @@ class MemoDocument
         $activity->loadMissing([
             'organisingDepartment', 'budgetLine', 'locations.county', 'locations.constituency', 'locations.region',
             'participants.staff', 'participants.designation', 'participants.department', 'participants.releases', 'participants.costs',
-            'costs.category', 'costs.participant.designation', 'statusHistory.user.roles', 'creator.roles', 'responsibleHod', 'approver',
+            'preparedBy.designation', 'preparedBy.department', 'costs.category', 'costs.participant.designation', 'statusHistory.user.roles', 'creator.roles', 'responsibleHod', 'approver',
         ]);
 
         $lines = $activity->costs;
@@ -200,7 +203,9 @@ class MemoDocument
             'sections' => $this->sections($activity),
             'request' => $this->requestParagraph($activity, $total),
             // The request as the department typed it, one paragraph per blank-line break; empty keeps the standard wording.
-            'requestTyped' => array_values(array_filter(array_map('trim', preg_split('/\R\s*\R/', (string) $activity->approval_request)))),
+            'requestTyped' => RichText::isHtml($activity->approval_request) ? [] : array_values(array_filter(array_map('trim', preg_split('/\R\s*\R/', (string) $activity->approval_request)))),
+            // Formatted text, printed as written (App\Support\RichText).
+            'requestHtml' => RichText::isHtml($activity->approval_request) ? RichText::clean($activity->approval_request) : null,
             'signatures' => $this->signatures($activity, $submittedAt),
             'total' => $total,
             'byCategory' => $this->byCategory($lines, $total),
@@ -232,7 +237,8 @@ class MemoDocument
 
     public function filename(Activity $activity): string
     {
-        return $activity->reference.'-activity-memo-RESTRICTED.pdf';
+        // The memo's reference number, made safe for a file name (OCEO/HR/ADM/001/2026 becomes OCEO_HR_ADM_001_2026.pdf).
+        return FileName::fromReference($activity->memo_number ?: ($activity->source_reference ?: $activity->reference), 'pdf', 'memo-'.$activity->getKey());
     }
 
     /**
@@ -242,6 +248,11 @@ class MemoDocument
      */
     private function from(Activity $activity): string
     {
+        // The FROM line an officer typed on a memo they prepared (3 December 2026); never hard-wired to the Head or the officer.
+        if (filled($activity->memo_from)) {
+            return trim((string) $activity->memo_from);
+        }
+
         if ($signed = $activity->signedDesignation()) {
             return $signed;
         }
@@ -257,31 +268,78 @@ class MemoDocument
         return 'Head of Department'.($department ? ", {$department}" : '');
     }
 
-    /** @return list<array{number: string, heading: string, paragraphs: list<string>}> */
+    /**
+     * The numbered sections before the request for approval. Introduction, Objectives, Expected Outcomes and
+     * Participants are four separate sections (3 December 2026); each is printed from its own field. Formatted text
+     * (App\Support\RichText) prints as written; text saved before the editor was plain and keeps its old layout.
+     *
+     * @return list<array{number: string, heading: string, paragraphs: list<string>, bullets: list<string>, html: ?string}>
+     */
     private function sections(Activity $activity): array
     {
         $sections = [
-            ['heading' => 'Introduction', 'paragraphs' => [(string) $activity->justification]],
-            // Each line of the purpose is a bullet, followed by the expected outcomes and the participants (5 November 2026).
-            ['heading' => 'Objectives', 'paragraphs' => [], 'bullets' => array_values(array_filter([
-                ...$this->lines($activity->purpose),
-                filled($activity->expected_outputs) ? 'Expected outcomes: '.trim((string) $activity->expected_outputs) : null,
-                filled($activity->target_audience) ? 'Participants and stakeholders: '.trim((string) $activity->target_audience) : null,
-            ]))],
+            $this->section('Introduction', $activity->justification, bulleted: false, always: true),
+            $this->section('Objectives', $activity->purpose, bulleted: true, always: true),
+            $this->section('Expected Outcomes', $activity->expected_outputs, bulleted: true),
+            $this->participantsSection($activity),
+            $this->section('Key Risks to be mitigated', $activity->risks, bulleted: true),
         ];
 
-        if (filled($activity->risks)) {
-            // Each line of the risks is a bullet, as in the template.
-            $sections[] = ['heading' => 'Key Risks to be mitigated', 'paragraphs' => [], 'bullets' => $this->lines($activity->risks)];
-        }
-
         foreach ((array) $activity->memo_sections as $extra) {
-            if (filled($extra['heading'] ?? null) && filled($extra['body'] ?? null)) {
-                $sections[] = ['heading' => (string) $extra['heading'], 'paragraphs' => [(string) $extra['body']]];
+            if (filled($extra['heading'] ?? null) && filled(RichText::text($extra['body'] ?? null))) {
+                $sections[] = $this->section((string) $extra['heading'], (string) $extra['body'], bulleted: false);
             }
         }
 
-        return collect($sections)->values()->map(fn (array $s, int $i) => $s + ['number' => ($i + 1).'.0', 'bullets' => []])->all();
+        return collect($sections)->filter()->values()->map(fn (array $s, int $i) => $s + ['number' => ($i + 1).'.0'])->all();
+    }
+
+    /**
+     * Participants come from the team composition (3 December 2026), never typed: officers with designation and
+     * department, groups by number, external participants by name. A memo saved before then, with no team yet,
+     * keeps the text that was typed.
+     *
+     * @return array{heading: string, paragraphs: list<string>, bullets: list<string>, html: ?string}|null
+     */
+    private function participantsSection(Activity $activity): ?array
+    {
+        $activity->loadMissing(['participants.staff', 'participants.designation', 'participants.department']);
+
+        $lines = $activity->participants->map(function (ActivityParticipant $p): string {
+            $detail = match (true) {
+                $p->is_external => $p->roleLabel(),
+                $p->isGroup() => 'Group',
+                default => collect([$p->designation?->name, $p->department?->name])->filter()->implode(', '),
+            };
+
+            return $p->displayName().($detail !== '' ? " ({$detail})" : '');
+        })->filter()->values()->all();
+
+        if ($lines === []) {
+            return $this->section('Participants', $activity->target_audience, bulleted: false);
+        }
+
+        return ['heading' => 'Participants', 'paragraphs' => [], 'bullets' => $lines, 'html' => null];
+    }
+
+    /**
+     * One section from one field, or null when the field is empty and the section is not always printed.
+     * $bulleted: plain text is printed one bullet per line, as the template does.
+     *
+     * @return array{heading: string, paragraphs: list<string>, bullets: list<string>, html: ?string}|null
+     */
+    private function section(string $heading, ?string $value, bool $bulleted, bool $always = false): ?array
+    {
+        $empty = RichText::text($value) === '';
+        if ($empty && ! $always) {
+            return null;
+        }
+
+        return match (true) {
+            RichText::isHtml($value) && ! $empty => ['heading' => $heading, 'paragraphs' => [], 'bullets' => [], 'html' => RichText::clean($value)],
+            $bulleted && ! $empty => ['heading' => $heading, 'paragraphs' => [], 'bullets' => $this->lines($value), 'html' => null],
+            default => ['heading' => $heading, 'paragraphs' => [(string) $value], 'bullets' => [], 'html' => null],
+        };
     }
 
     /**
@@ -350,15 +408,7 @@ class MemoDocument
         $recorded = $activity->approved_at && $activity->approval_mode === DecisionMode::RecordedOnBehalf;
 
         $blocks = [
-            [
-                'action' => SigningAction::Prepared,
-                'label' => 'Prepared by',
-                'name' => $preparer?->name ?? $activity->submitted_by_name,
-                'designation' => $activity->isPreparedOnBehalf()
-                    ? ($preparer?->roleLabel() ?? 'Office of the CEO').', on behalf of '.$activity->responsibleHodLabel().', Head of Department'.($department ? ", {$department}" : '')
-                    : ($hodDesignation ?? ($preparer?->roleLabel() ?? '')),
-                'date' => $submittedAt,
-            ],
+            $this->preparedBlock($activity, $preparer, $hodDesignation, $department, $submittedAt),
             ...$review,
             [
                 'action' => SigningAction::Approved,
@@ -371,6 +421,54 @@ class MemoDocument
         ];
 
         return $this->withSignings($activity, $blocks);
+    }
+
+    /**
+     * The "Prepared by" block. The person who prepared the memo and the person who signs it are not always the same
+     * (3 December 2026), so a memo an officer prepared through a delegated link says both:
+     *  - the officer signed it (officer_signs): the officer's name and designation, "on behalf of" the Head where it was
+     *    prepared for them; the Head forwarding it does not replace that signature;
+     *  - the Head signs it: the Head's block, with a line saying who prepared it for them.
+     * "PREPARED BY" is what the officer typed (memo_prepared_by); the signer's name always comes from the signing record.
+     *
+     * @return array<string, mixed>
+     */
+    private function preparedBlock(Activity $activity, ?User $preparer, ?string $hodDesignation, ?string $department, ?Carbon $submittedAt): array
+    {
+        $block = [
+            'action' => SigningAction::Prepared,
+            'label' => 'Prepared by',
+            'name' => $preparer?->name ?? $activity->submitted_by_name,
+            'designation' => $activity->isPreparedOnBehalf()
+                ? ($preparer?->roleLabel() ?? 'Office of the CEO').', on behalf of '.$activity->responsibleHodLabel().', Head of Department'.($department ? ", {$department}" : '')
+                : ($hodDesignation ?? ($preparer?->roleLabel() ?? '')),
+            'date' => $submittedAt,
+        ];
+
+        if (! $activity->isDelegated()) {
+            return $block;
+        }
+
+        $officer = $activity->preparedBy;
+        $typed = filled($activity->memo_prepared_by) ? trim((string) $activity->memo_prepared_by) : null;
+        $officerLine = trim(($typed ?? $officer?->name ?? $activity->submitted_by_name).', '.($officer?->designation?->name ?? 'Officer'), ', ');
+
+        if ($activity->officer_signs) {
+            $head = $activity->responsibleHodLabel();
+            $title = $officer?->designation?->name ?? 'Officer';
+
+            return array_merge($block, [
+                'name' => $officer?->name ?? $activity->submitted_by_name,
+                'designation' => $activity->preparation_capacity === PreparationCapacity::ForOfficer || ! $head
+                    ? trim($title.($officer?->department ? ', '.$officer->department->name : ''))
+                    : $title.', on behalf of '.$head.', Head of Department'.($department ? ", {$department}" : ''),
+                'keep_designation' => true,
+                'officer' => true,
+                'prepared_note' => $typed && $officer && mb_strtolower($typed) !== mb_strtolower($officer->name) ? "Prepared by {$typed}." : null,
+            ]);
+        }
+
+        return array_merge($block, ['prepared_note' => "Prepared for the Head of Department by {$officerLine}."]);
     }
 
     /**
@@ -387,8 +485,14 @@ class MemoDocument
         $hash = $this->signing->fingerprint($activity);
 
         return array_map(function (array $block) use ($activity, $hash) {
-            $signed = $this->signing->latest($activity, $block['action'], $hash)
-                ?? (isset($block['fallback']) ? $this->signing->latest($activity, $block['fallback'], $hash) : null);
+            $signed = match (true) {
+                // An officer's own signing as the preparer is checked against what they signed, not the Head's later forwarding.
+                ($block['officer'] ?? false) => $this->signing->latestByStaff($activity, $block['action']),
+                // A delegated memo the Head signs: only the Head's signing counts, never an earlier officer's.
+                $block['action'] === SigningAction::Prepared && $activity->isDelegated() => $this->signing->latest($activity, $block['action'], $hash, accountsOnly: true),
+                default => $this->signing->latest($activity, $block['action'], $hash)
+                    ?? (isset($block['fallback']) ? $this->signing->latest($activity, $block['fallback'], $hash) : null),
+            };
             if (! $signed) {
                 return $block + ['signed' => null];
             }
@@ -408,7 +512,7 @@ class MemoDocument
                 'name' => $event->signer_name,
                 'designation' => ($block['keep_designation'] ?? false) || ($block['action'] === SigningAction::Prepared && $activity->isPreparedOnBehalf()) ? $block['designation'] : ($event->designation ?: $block['designation']),
                 'date' => $event->signed_at,
-                'signed' => ['valid' => $signed['valid'], 'image' => $image, 'code' => $event->verification_code, 'at' => $event->signed_at],
+                'signed' => ['valid' => $signed['valid'], 'image' => $image, 'code' => $event->verification_code, 'at' => $event->signed_at, 'by_code' => $event->staff_id !== null],
             ]);
         }, $blocks);
     }
@@ -628,7 +732,7 @@ class MemoDocument
                     'number' => $p->is_external ? '' : (string) $p->staff?->staff_number,
                     'designation' => match (true) {
                         $p->is_external => implode(', ', array_filter([$p->external_designation, $p->external_organisation])),
-                        $p->isGroup() => $p->people().' officers (scale '.$p->job_grade.')',
+                        $p->isGroup() => $p->people().' officers ('.($p->isUnpaidGroup() ? 'no pay' : 'scale '.$p->job_grade).')',
                         default => (string) $p->designation?->name,
                     },
                     'department' => $p->is_external ? 'External' : (string) $p->department?->name,

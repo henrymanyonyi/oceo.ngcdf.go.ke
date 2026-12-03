@@ -54,6 +54,16 @@
         table.head td.v { text-transform: uppercase; text-align: left; }
         h2 { font-size: 12pt; font-weight: bold; margin: 12pt 0 6pt; }
         p { margin: 0 0 8pt; text-align: justify; }
+        /* Formatted text from the editor (App\Support\RichText): the same look as the plain paragraphs and bullets. */
+        .rt p { margin: 0 0 6pt; text-align: justify; }
+        .rt h3, .rt h4 { font-size: 11pt; font-weight: bold; margin: 8pt 0 4pt; }
+        .rt ul, .rt ol { margin: 0 0 6pt 18pt; padding: 0; }
+        .rt li { margin: 0 0 3pt; text-align: justify; }
+        .rt blockquote { margin: 0 0 6pt 18pt; }
+        .rt table { width: 100%; border-collapse: collapse; margin: 2pt 0 8pt; font-size: 10pt; }
+        .rt th, .rt td { border: 1pt solid #000; padding: 2pt 4pt; vertical-align: top; text-align: left; }
+        .rt th { font-weight: bold; background: #eee; }
+        .rt tr { page-break-inside: avoid; }
         ul.bullets { margin: 0 0 8pt 18pt; padding: 0; }
         ul.bullets li { margin: 0 0 3pt; text-align: justify; }
         .sign { margin-top: 14pt; page-break-inside: avoid; }
@@ -96,6 +106,9 @@
 
     @foreach ($sections as $section)
         <h2>{{ $section['number'] }}&nbsp;&nbsp;&nbsp;{{ $section['heading'] }}</h2>
+        @if ($section['html'])
+            <div class="rt">{!! $section['html'] !!}</div>
+        @endif
         @foreach ($section['paragraphs'] as $text)
             @if (trim($text) === '')
                 <p><em>Not provided.</em></p>
@@ -109,11 +122,16 @@
     @endforeach
 
     <h2>{{ count($sections) + 1 }}.0&nbsp;&nbsp;&nbsp;Request for approval</h2>
+    @if ($requestHtml)
+        <div class="rt">{!! $requestHtml !!}</div>
+    @endif
     @forelse ($requestTyped as $text)
         <p>{!! $para($text) !!}</p>
     @empty
+        @if (! $requestHtml)
         <p>{!! $request !!}</p>
         <p>Therefore, this is to seek your authority for the above activity and the accompanying budget, to enable achievement of the intended activity.</p>
+        @endif
     @endforelse
 
     @include('memos.partials.signatures', ['signatures' => $signatures])

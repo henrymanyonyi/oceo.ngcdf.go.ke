@@ -34,12 +34,12 @@ it('opens step 2 only when the required fields about the activity are filled in,
         ->set('activity_category_id', $about['activity_category_id'])
         ->call('continueToDates')
         ->assertHasErrors(['title', 'activity_type_id', 'purpose', 'justification', 'expected_outputs', 'risks', 'approval_request'])
-        ->assertHasNoErrors(['target_audience', 'notes'])
+        ->assertHasNoErrors(['notes'])
         ->assertSet('aboutDone', false)
         ->assertNotDispatched('about-done');
 
     // Spaces alone are not an answer.
-    $form->fill([...$about, 'approval_request' => '   ', 'target_audience' => '', 'notes' => ''])->call('continueToDates')->assertHasErrors(['approval_request'])->assertSet('aboutDone', false);
+    $form->fill([...$about, 'approval_request' => '   ', 'notes' => ''])->call('continueToDates')->assertHasErrors(['approval_request'])->assertSet('aboutDone', false);
 
     $form->set('approval_request', $about['approval_request'])->call('continueToDates')
         ->assertHasNoErrors()

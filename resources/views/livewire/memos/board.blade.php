@@ -181,6 +181,16 @@
                     @endif
                 @endif
             </x-ui.field>
+            <fieldset class="space-y-2">
+                <legend class="{{ Ui::LABEL }}">In what capacity does the officer prepare it?<span class="text-red-500" aria-hidden="true"> *</span></legend>
+                @foreach (\App\Enums\PreparationCapacity::cases() as $c)
+                    <label class="flex items-start gap-2 rounded-lg border px-3 py-2 text-[13px] text-slate-700 cursor-pointer {{ $requestCapacity === $c->value ? 'border-emerald-500 bg-emerald-50/40' : 'border-slate-200' }}">
+                        <input type="radio" wire:model.live="requestCapacity" value="{{ $c->value }}" class="mt-0.5 text-emerald-600 focus:ring-emerald-500">
+                        <span><span class="font-semibold">{{ $c->label() }}</span><span class="block text-[11px] text-slate-500">{{ $c->description() }}</span></span>
+                    </label>
+                @endforeach
+                @error('requestCapacity')<p class="text-xs text-red-600" role="alert">{{ $message }}</p>@enderror
+            </fieldset>
             <x-ui.field label="What the memo is for (optional)" for="rq-p" error="requestPurpose" hint="Shown to the officer on the memo page, not in the email or SMS."><textarea id="rq-p" wire:model="requestPurpose" rows="3" maxlength="2000" class="{{ Ui::CONTROL }}" placeholder="e.g. Prepare the memo for the Kisumu network support visits in November"></textarea></x-ui.field>
             <x-ui.field label="The link works for (days)" for="rq-d" error="requestDays" required><input id="rq-d" type="number" min="1" max="{{ \App\Services\DelegatedMemos::MAX_DAYS }}" wire:model="requestDays" class="{{ Ui::CONTROL }} font-numeric w-32"></x-ui.field>
         @endif

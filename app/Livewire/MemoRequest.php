@@ -3,19 +3,30 @@
 namespace App\Livewire;
 
 use App\Enums\ActivityStatus;
+use App\Enums\EmploymentType;
+use App\Enums\ExternalCategory;
 use App\Enums\ParticipantRole;
+use App\Enums\PreparationCapacity;
+use App\Enums\RateUnit;
 use App\Exceptions\ActivityWorkflowException;
 use App\Http\Controllers\PrivacyStatementController;
 use App\Livewire\Activities\Form;
+use App\Livewire\Concerns\AutosavesAbout;
+use App\Livewire\Concerns\CleansRichText;
 use App\Livewire\Concerns\EntersCostLines;
+use App\Livewire\Concerns\EntersExternalParticipants;
 use App\Models\Activity;
 use App\Models\ActivityCategory;
+use App\Models\ActivityParticipant;
 use App\Models\ActivityType;
 use App\Models\Constituency;
 use App\Models\CostCategory;
 use App\Models\County;
+use App\Models\DsaRate;
 use App\Models\Staff;
 use App\Models\SubmissionLink;
+use App\Rules\DsaGrade;
+use App\Services\AppSettings;
 use App\Services\DelegatedMemos;
 use App\Services\DsaCalculator;
 use App\Services\MemoDocument;
@@ -27,6 +38,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
@@ -45,7 +57,10 @@ use Livewire\WithFileUploads;
 #[Title('Prepare an activity memo')]
 class MemoRequest extends Component
 {
+    use AutosavesAbout;
+    use CleansRichText;
     use EntersCostLines;
+    use EntersExternalParticipants;
     use WithFileUploads;
 
     #[Locked]
@@ -66,12 +81,21 @@ class MemoRequest extends Component
 
     public string $risks = '';
 
-    public string $target_audience = '';
-
     /** The memo's "Request for approval" as typed; empty keeps the standard wording. */
     public string $approval_request = '';
 
     public string $notes = '';
+
+    /** The memo's FROM line: the originating person, office or department (3 December 2026). Prefilled, editable. */
+    public string $memo_from = '';
+
+    /** PREPARED BY: the person responsible for preparing the memo (3 December 2026). Prefilled, editable. */
+    public string $memo_prepared_by = '';
+
+    /** The memo number (3 December 2026): 'system' (the department's next number, given on submission) or 'own' (typed below). */
+    public string $reference_mode = 'system';
+
+    public string $source_reference = '';
 
     public string $activity_category_id = '';
 
@@ -109,9 +133,29 @@ class MemoRequest extends Component
 
     public string $costDescription = '';
 
+    // Participants beyond the staff list: external participants and groups by number (as on the Head's own memo page).
+    public bool $showExternal = false;
+
+    public bool $showGroup = false;
+
+    public string $groupLabel = '';
+
+    public string $groupCount = '';
+
+    public string $groupGrade = '';
+
     public $document = null;
 
     public bool $confirmSubmit = false;
+
+    /** On a memo prepared on the Head's behalf: 'officer' signs it themselves, 'hod' leaves it for the Head to sign. */
+    public string $signer = '';
+
+    /** The code that confirms the officer's signing (a fresh one, sent on request). */
+    public string $signCode = '';
+
+    /** @var list<string> where the signing code went, masked */
+    public array $signCodeSentTo = [];
 
     /** Step 1, "About the activity", is complete (every field, as on the Head's own memo), so step 2 is open. */
     public bool $aboutDone = false;
@@ -134,9 +178,16 @@ class MemoRequest extends Component
         }
 
         if ($link && $memos->isVerified($link)) {
-            $this->fill($this->detailsOf($link->memo));
+            $this->fill($this->detailsOf($link->memo, $link));
             $this->aboutDone = $link->memo !== null && Form::aboutComplete($link->memo);
         }
+    }
+
+    /** The memo the link opens, for the external participants' fields (EntersExternalParticipants works on `$this->activity`). */
+    #[Computed]
+    public function activity(): Activity
+    {
+        return Activity::query()->findOrFail($this->link()->activity_id);
     }
 
     private function link(): SubmissionLink
@@ -177,7 +228,7 @@ class MemoRequest extends Component
         if ($this->act(fn () => $memos->verify($this->link(), $this->code), field: 'code')) {
             $this->code = '';
             $memo = $this->link()->memo;
-            $this->fill($this->detailsOf($memo));
+            $this->fill($this->detailsOf($memo, $this->link()));
             $this->aboutDone = $memo !== null && Form::aboutComplete($memo);
         }
     }
@@ -257,25 +308,30 @@ class MemoRequest extends Component
             'activity_category_id' => ['required', 'exists:activity_categories,id'],
             'category_other' => $this->categoryRequiresDetail() ? ['required', 'string', 'max:150', ...$filled] : ['nullable', 'string', 'max:150'],
             'activity_type_id' => [$hasTypes ? 'required' : 'nullable', Rule::exists('activity_types', 'id')->where('activity_category_id', $this->activity_category_id ?: 0)],
-            'purpose' => ['required', 'string', 'max:5000', ...$filled],
-            'justification' => ['required', 'string', 'max:5000', ...$filled],
-            'expected_outputs' => ['required', 'string', 'max:5000', ...$filled],
-            'risks' => ['required', 'string', 'max:5000', ...$filled],
-            'target_audience' => ['nullable', 'string', 'max:255'],
+            'purpose' => ['required', 'string', 'max:15000', ...$filled],
+            'justification' => ['required', 'string', 'max:15000', ...$filled],
+            'expected_outputs' => ['required', 'string', 'max:15000', ...$filled],
+            'risks' => ['required', 'string', 'max:15000', ...$filled],
             'notes' => ['nullable', 'string', 'max:5000'],
-            'approval_request' => ['required', 'string', 'max:5000', ...$filled],
+            'approval_request' => ['required', 'string', 'max:15000', ...$filled],
+            // Who the memo is from and who prepared it (3 December 2026): typed by the officer, prefilled from the request.
+            'memo_from' => ['required', 'string', 'max:255', ...$filled],
+            'memo_prepared_by' => ['required', 'string', 'max:255', ...$filled],
+            'reference_mode' => ['required', 'in:system,own'],
+            'source_reference' => $this->reference_mode === 'own' ? ['required', 'string', 'max:100', 'regex:/\S/', Rule::unique('activities', 'memo_number')] : ['nullable'],
         ];
     }
 
     /** @return array<string, string> */
     private function aboutAttributes(): array
     {
-        return ['purpose' => 'purpose', 'justification' => 'introduction and justification', 'activity_category_id' => 'category', 'category_other' => 'category (other)', 'activity_type_id' => 'activity type', 'expected_outputs' => 'expected outcomes and deliverables', 'risks' => 'key risks', 'target_audience' => 'participants and stakeholders', 'notes' => 'notes', 'approval_request' => 'request for approval'];
+        return ['purpose' => 'objectives', 'justification' => 'introduction and justification', 'activity_category_id' => 'category', 'category_other' => 'category (other)', 'activity_type_id' => 'activity type', 'expected_outputs' => 'expected outcomes', 'risks' => 'key risks', 'notes' => 'notes', 'approval_request' => 'request for approval', 'memo_from' => 'FROM', 'memo_prepared_by' => 'prepared by', 'source_reference' => 'memo number'];
     }
 
     /** Step 1 is checked on its own; when complete, step 2 opens and the page moves to it. */
     public function continueToDates(): void
     {
+        $this->cleanRichText();
         $this->validate($this->aboutRules(), [], $this->aboutAttributes());
         $this->aboutDone = true;
         $this->dispatch('builder-go', id: 'step-dates');
@@ -283,6 +339,7 @@ class MemoRequest extends Component
 
     public function save(DelegatedMemos $memos): void
     {
+        $this->cleanRichText();
         $data = $this->validate([
             ...$this->aboutRules(),
             ...$this->dateRules(),
@@ -293,10 +350,39 @@ class MemoRequest extends Component
         ], [], [...$this->aboutAttributes(), 'end_date' => 'expected completion date']);
         $data['days'] = $this->dayCount();
         $data['category_other'] = $this->categoryRequiresDetail() ? trim((string) $data['category_other']) : null;
+        $data['own_reference'] = $this->reference_mode === 'own';
+        $data['source_reference'] = $data['own_reference'] ? trim((string) $data['source_reference']) : null;
+        unset($data['reference_mode']);
         $first = ! $this->link()->activity_id;
 
         if ($this->act(fn () => $memos->saveDetails($this->link(), $data), $first ? 'Draft saved. Next: the team and costs below.' : 'Saved.') && $first) {
             $this->dispatch('builder-go', id: 'step-team');
+        }
+    }
+
+    public function autosave(DelegatedMemos $memos): void
+    {
+        if (! $this->link()->activity_id) {
+            return; // the first save makes the memo; until then the editor keeps what is typed in the browser
+        }
+
+        $this->cleanRichText();
+        $attributes = $this->autosavableAbout($this->aboutRules(), ['title', 'activity_category_id', 'category_other', 'activity_type_id', 'purpose', 'justification', 'expected_outputs', 'risks', 'approval_request', 'notes', 'memo_from', 'memo_prepared_by']);
+
+        // The memo number: the officer's own once it is valid, else back to the system's.
+        if ($this->reference_mode === 'own') {
+            if (Validator::make(['r' => $this->source_reference], ['r' => ['required', 'string', 'max:100', 'regex:/\S/', Rule::unique('activities', 'memo_number')]])->passes()) {
+                $attributes += ['source_reference' => trim($this->source_reference), 'own_reference' => true];
+            }
+        } else {
+            $attributes += ['source_reference' => null, 'own_reference' => false];
+        }
+
+        try {
+            $memos->autosaveDetails($this->link(), $attributes);
+            $this->autosavedAt = now()->format('H:i');
+        } catch (\Throwable) {
+            // Quiet: Save and Continue report anything that is wrong.
         }
     }
 
@@ -339,6 +425,43 @@ class MemoRequest extends Component
             $this->warnings = $memos->addOfficers($this->link(), $this->picked, ParticipantRole::from($this->role), $this->roleOther);
             $this->reset(['picked', 'staffSearch', 'roleOther']);
         }, 'Added to the team. Allowances (DSA) are calculated for you.', 'picked');
+    }
+
+    /** Add an external participant (App\Livewire\Concerns\EntersExternalParticipants), as on the Head's own memo page. */
+    public function openExternal(): void
+    {
+        $this->resetErrorBag();
+        $this->reset([...self::EXTERNAL_FIELDS, 'role', 'roleOther']);
+        $this->externalStart = $this->activity->start_date->toDateString();
+        $this->externalEnd = $this->activity->end_date->toDateString();
+        $this->showExternal = true;
+    }
+
+    public function addExternal(DelegatedMemos $memos): void
+    {
+        $this->validate($this->externalRules(), $this->externalMessages(), self::EXTERNAL_ATTRIBUTES);
+
+        $this->act(function () use ($memos) {
+            $memos->addExternal($this->link(), $this->externalData(), ParticipantRole::from($this->role));
+            $this->showExternal = false;
+        }, 'External participant added. Their payment, if any, is in the costs.', 'externalName');
+    }
+
+    /** Officers added by number without their names, e.g. 10 Fund Account Managers. */
+    public function addGroup(DelegatedMemos $memos): void
+    {
+        $this->validate([
+            'groupLabel' => ['required', 'string', 'max:255'],
+            'groupCount' => ['required', 'integer', 'min:1', 'max:500'],
+            'groupGrade' => $this->groupGrade === ActivityParticipant::NO_PAY ? ['required'] : ['required', new DsaGrade(EmploymentType::Attachee)],
+            ...$this->roleRules(),
+        ], [], ['groupLabel' => 'who they are', 'groupCount' => 'number', 'groupGrade' => 'DSA scale', 'roleOther' => 'role']);
+
+        $this->act(function () use ($memos) {
+            $memos->addGroup($this->link(), ['group_label' => $this->groupLabel, 'headcount' => $this->groupCount, 'job_grade' => $this->groupGrade, 'role_other' => $this->roleOther], ParticipantRole::from($this->role));
+            $this->showGroup = false;
+            $this->reset(['groupLabel', 'groupCount', 'groupGrade', 'roleOther']);
+        }, "{$this->groupCount} × {$this->groupLabel} added. DSA is worked out for each of them.", 'groupLabel');
     }
 
     public function removeParticipant(DelegatedMemos $memos, int $id): void
@@ -400,19 +523,54 @@ class MemoRequest extends Component
         }
     }
 
+    /** Sends a fresh code to sign the memo, to the email and mobile on the staff list. */
+    public function sendSigningCode(DelegatedMemos $memos): void
+    {
+        $this->act(function () use ($memos) {
+            $this->signCodeSentTo = $memos->sendSigningCode($this->link());
+        }, field: 'signCode');
+    }
+
     public function submit(DelegatedMemos $memos): void
     {
-        $this->confirmSubmit = false;
-        if ($this->act(fn () => $memos->submit($this->link()))) {
-            $this->done = 'Submitted to your Head of Department, who will review it. You will be told by email or SMS if it comes back to you.';
+        $capacity = $this->link()->preparation_capacity ?? PreparationCapacity::OnBehalfOfHod;
+        if ($capacity->officerChoosesSigner() && ! in_array($this->signer, ['officer', 'hod'], true)) {
+            $this->addError('signer', 'Choose who signs the memo: you, or your Head of Department.');
+
+            return;
+        }
+
+        $signs = $capacity->officerChoosesSigner() ? $this->signer === 'officer' : true;
+        if ($this->act(fn () => $memos->submit($this->link(), $signs, $this->signCode), field: $signs ? 'signCode' : 'form')) {
+            $this->confirmSubmit = false;
+            $this->done = $signs
+                ? 'Signed and submitted to your Head of Department, who will review it. You will be told by email or SMS if it comes back to you.'
+                : 'Submitted to your Head of Department, who will review it and sign it. You will be told by email or SMS if it comes back to you.';
         }
     }
 
-    /** @return array<string, mixed> */
-    private function detailsOf(?Activity $memo): array
+    /**
+     * FROM and PREPARED BY, prefilled from the request where they can be known (3 December 2026), and editable:
+     * FROM is the Head's signing designation for a memo prepared on their behalf, or the officer's own post for
+     * their own activity; PREPARED BY is the officer.
+     *
+     * @return array{memo_from: string, memo_prepared_by: string}
+     */
+    private function authoringDefaults(SubmissionLink $link): array
     {
+        $officer = $link->staff;
+        $own = trim(($officer?->designation?->name ?? '').($officer?->department ? ', '.$officer->department->name : ''), ', ');
+        $head = $link->preparation_capacity === PreparationCapacity::ForOfficer ? null : $link->creator?->signingDesignation();
+
+        return ['memo_from' => (string) ($head ?: $own), 'memo_prepared_by' => (string) ($officer?->name ?? $link->recipient_name)];
+    }
+
+    /** @return array<string, mixed> */
+    private function detailsOf(?Activity $memo, SubmissionLink $link): array
+    {
+        $defaults = $this->authoringDefaults($link);
         if (! $memo) {
-            return [];
+            return $defaults;
         }
 
         $location = $memo->locations()->first();
@@ -423,9 +581,12 @@ class MemoRequest extends Component
             'expected_outputs' => (string) $memo->expected_outputs,
             'justification' => (string) $memo->justification,
             'risks' => (string) $memo->risks,
-            'target_audience' => (string) $memo->target_audience,
             'notes' => (string) $memo->notes,
             'approval_request' => (string) $memo->approval_request,
+            'memo_from' => (string) ($memo->memo_from ?? $defaults['memo_from']),
+            'memo_prepared_by' => (string) ($memo->memo_prepared_by ?? $defaults['memo_prepared_by']),
+            'reference_mode' => $memo->own_reference ? 'own' : 'system',
+            'source_reference' => $memo->own_reference ? (string) $memo->source_reference : '',
             'activity_category_id' => (string) $memo->activity_category_id,
             'category_other' => (string) $memo->category_other,
             'activity_type_id' => (string) $memo->activity_type_id,
@@ -464,6 +625,11 @@ class MemoRequest extends Component
             'constituencies' => $this->county_id ? Constituency::query()->where('county_id', $this->county_id)->orderBy('name')->get(['id', 'name']) : collect(),
             'costCategories' => CostCategory::query()->active()->whereNotIn('code', DsaCalculator::COMPUTED_CODES)->ordered()->get(['id', 'name']),
             'roles' => ParticipantRole::cases(),
+            'capacity' => $link?->preparation_capacity ?? PreparationCapacity::OnBehalfOfHod,
+            'externalCategories' => ExternalCategory::cases(),
+            'grades' => DsaRate::grades(),
+            'rateUnits' => RateUnit::cases(),
+            'dsaUnit' => RateUnit::forDsaBasis((string) app(AppSettings::class)->get('dsa_basis')),
             'matches' => $memo && $editable && mb_strlen($search) >= 2
                 ? app(StaffVisibility::class)->forPicker(Staff::query()->active(), null, $search)->whereNotIn('id', $memo->participants->pluck('staff_id')->filter())->with(['department', 'designation'])->orderBy('name')->limit(20)->get()
                 : collect(),

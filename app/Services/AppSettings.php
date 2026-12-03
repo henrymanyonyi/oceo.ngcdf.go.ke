@@ -27,16 +27,17 @@ class AppSettings
         'memo_review_reminder_working_days' => ['Memo pending reminder (working days)', 3, 'A memo still under review or awaiting the CEO\'s decision after this many working days is flagged as pending too long and raises a daily reminder.'],
         'finance_department_id' => ['Finance department (imprest instructions)', 0, 'The department whose Head receives the CEO\'s instruction to process the imprest for an approved memo.'],
         'procurement_department_id' => ['Procurement department (ticket instructions)', 0, 'The department whose Head receives the CEO\'s instruction to procure the travel tickets for an approved memo.'],
+        'hr_department_id' => ['Department that keeps the staff register (Human Resources)', 0, 'The Head of this department, with the System Administrator, registers new staff and corrects staff records on the staff list. Adding staff gives no system access: access is still given in User accounts or by a position and access change.'],
         'alerts_email' => ['Email when action is needed', 1, 'Yes: Heads of Department, the Chief of Staff and the Assistant also get an email when a memo, report or instruction needs them. It gives the reference only; the details stay in OCEO.'],
-        'memo_reference_format' => ['Memo reference format', 'NG-CDF BOARD/{unit}/{seq}/{fy}', 'Memo references are given automatically on first submission, one sequence per department or region per financial year. {unit} is the department or region code, {seq} the number in its sequence (001, 002, ...), {fy} the financial year (2026-27). Existing references never change.'],
+        'memo_reference_format' => ['Memo reference format', 'NG-CDF BOARD/{unit}/{fy}/{seq}', 'Memo references are given automatically on first submission, one sequence per department or region per financial year, e.g. NG-CDF BOARD/ICT/2026-27/001. {unit} is the department or region code, {fy} the financial year (2026-27), {seq} the number in its sequence (001, 002, ...). Existing references never change.'],
         'alerts_sms' => ['SMS when action is needed', 1, 'Yes: they also get an SMS through SMS Leopard, to the mobile number on their account or on the staff list. It gives the reference only.'],
     ];
 
     /** Settings that are a yes (1) or no (0) choice. */
     public const SWITCHES = ['acos_forwards_via_cos', 'alerts_email', 'alerts_sms'];
 
-    /** Settings that name a department; 0 means the default (App\Enums\InstructionKind::defaultDepartment()). */
-    public const DEPARTMENTS = ['finance_department_id', 'procurement_department_id'];
+    /** Settings that name a department; 0 means the default (App\Enums\InstructionKind::defaultDepartment(), or Human Resources for the staff register). */
+    public const DEPARTMENTS = ['finance_department_id', 'procurement_department_id', 'hr_department_id'];
 
     private const CACHE_KEY = 'app_settings';
 

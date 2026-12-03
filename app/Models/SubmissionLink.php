@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\PreparationCapacity;
 use App\Models\Concerns\Auditable;
 use Database\Factories\SubmissionLinkFactory;
 use Illuminate\Database\Eloquent\Builder;
@@ -40,6 +41,7 @@ class SubmissionLink extends Model
         'department_id',
         'activity_category_id',
         'instructions',
+        'preparation_capacity',
         'expires_at',
         'max_submissions',
         'submissions_count',
@@ -61,6 +63,7 @@ class SubmissionLink extends Model
     protected function casts(): array
     {
         return [
+            'preparation_capacity' => PreparationCapacity::class,
             'expires_at' => 'datetime',
             'revoked_at' => 'datetime',
             'last_opened_at' => 'datetime',

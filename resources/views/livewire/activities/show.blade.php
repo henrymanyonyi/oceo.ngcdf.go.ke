@@ -45,7 +45,7 @@
             <a href="{{ route('activities.edit', $a) }}" wire:navigate class="{{ Ui::BTN_NEUTRAL }}"><i class="fa-solid fa-pen text-xs"></i>Edit</a>
         @endif
         @if ($s === ActivityStatus::Draft && $can('activities.manage'))
-            <button type="button" wire:click="$set('showDiscard', true)" class="{{ Ui::BTN_NEUTRAL }} hover:!text-red-600"><i class="fa-solid fa-trash text-xs"></i>Discard</button>
+            <button type="button" wire:click="$set('showDiscard', true)" class="{{ Ui::BTN_NEUTRAL }} hover:!text-red-600"><i class="fa-solid fa-trash text-xs"></i>Delete draft</button>
         @endif
         @if (in_array($s, [ActivityStatus::UnderReview, ActivityStatus::Returned]) && $can('memos.review') && ! $withChiefOfStaffOnly)
             <button type="button" wire:click="$set('showReturnHod', true)" class="{{ Ui::BTN_NEUTRAL }}"><i class="fa-solid fa-reply text-xs"></i>Return for correction</button>
@@ -151,12 +151,11 @@
                         <dl class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                             <div><dt class="{{ Ui::MICRO }}">Category · type</dt><dd class="text-sm text-slate-700">{{ $a->categoryLabel() }}{{ $a->type ? ' · '.$a->type->name : '' }}</dd></div>
                             <div><dt class="{{ Ui::MICRO }}">Source memo</dt><dd class="text-sm text-slate-700 font-numeric">{{ $a->memoReference() ?: '—' }}{{ $a->source_received_on ? ', received '.Ui::date($a->source_received_on) : '' }}</dd></div>
-                            <div class="sm:col-span-2"><dt class="{{ Ui::MICRO }}">Objective</dt><dd class="text-sm text-slate-700 whitespace-pre-line">{{ $a->purpose }}</dd></div>
-                            @if ($a->expected_outputs)<div class="sm:col-span-2"><dt class="{{ Ui::MICRO }}">Expected outputs</dt><dd class="text-sm text-slate-700 whitespace-pre-line">{{ $a->expected_outputs }}</dd></div>@endif
-                            @if ($a->justification)<div class="sm:col-span-2"><dt class="{{ Ui::MICRO }}">Justification</dt><dd class="text-sm text-slate-700 whitespace-pre-line">{{ $a->justification }}</dd></div>@endif
-                            @if ($a->target_audience)<div class="sm:col-span-2"><dt class="{{ Ui::MICRO }}">Participants and stakeholders</dt><dd class="text-sm text-slate-700">{{ $a->target_audience }}</dd></div>@endif
+                            <div class="sm:col-span-2"><dt class="{{ Ui::MICRO }}">Objectives</dt><dd class="rt text-sm text-slate-700">{!! \App\Support\RichText::toHtml($a->purpose) !!}</dd></div>
+                            @if ($a->expected_outputs)<div class="sm:col-span-2"><dt class="{{ Ui::MICRO }}">Expected outcomes</dt><dd class="rt text-sm text-slate-700">{!! \App\Support\RichText::toHtml($a->expected_outputs) !!}</dd></div>@endif
+                            @if ($a->justification)<div class="sm:col-span-2"><dt class="{{ Ui::MICRO }}">Justification</dt><dd class="rt text-sm text-slate-700">{!! \App\Support\RichText::toHtml($a->justification) !!}</dd></div>@endif
                             @if ($a->responsibleHodLabel())<div><dt class="{{ Ui::MICRO }}">Head of Department</dt><dd class="text-sm text-slate-700">{{ $a->responsibleHodLabel() }}@if ($a->isPreparedOnBehalf())<span class="text-[11px] text-purple-700"> · prepared on their behalf by {{ $a->creator?->name }}</span>@endif</dd></div>@endif
-                            @if ($a->approval_request)<div class="sm:col-span-2"><dt class="{{ Ui::MICRO }}">Request for approval</dt><dd class="text-sm text-slate-700 whitespace-pre-line">{{ $a->approval_request }}</dd></div>@endif
+                            @if ($a->approval_request)<div class="sm:col-span-2"><dt class="{{ Ui::MICRO }}">Request for approval</dt><dd class="rt text-sm text-slate-700">{!! \App\Support\RichText::toHtml($a->approval_request) !!}</dd></div>@endif
                             @if ($a->notes)<div class="sm:col-span-2"><dt class="{{ Ui::MICRO }}">Notes</dt><dd class="text-sm text-slate-700 whitespace-pre-line">{{ $a->notes }}</dd></div>@endif
                             <div><dt class="{{ Ui::MICRO }}">Budget line</dt><dd class="text-sm text-slate-700">{{ $a->budgetLine?->label() ?? '—' }}</dd></div>
                             <div><dt class="{{ Ui::MICRO }}">Approval</dt><dd class="text-sm text-slate-700">{{ $a->approval_mode ? $a->approval_mode->label().($a->approval_reference ? ' ('.$a->approval_reference.')' : '').', '.Ui::date($a->approved_at) : 'Not yet approved' }}</dd></div>
@@ -468,7 +467,7 @@
                     <dl class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div><dt class="{{ Ui::MICRO }}">Received</dt><dd class="text-sm text-slate-700 font-numeric">{{ Ui::date($a->report->received_on) }} (due {{ Ui::date($a->report_due_on) }})</dd></div>
                         <div><dt class="{{ Ui::MICRO }}">{{ $a->report->submitted_by ? 'Submitted by' : 'Recorded by' }}</dt><dd class="text-sm text-slate-700">{{ $a->report->recorder?->name }}@if ($a->report->reviewer && ! $a->report->isReturned())<span class="text-slate-400"> · accepted by {{ $a->report->reviewer->name }}</span>@endif</dd></div>
-                        <div class="sm:col-span-2"><dt class="{{ Ui::MICRO }}">Expected outputs</dt><dd class="text-sm text-slate-500 whitespace-pre-line">{{ $a->expected_outputs ?: '—' }}</dd></div>
+                        <div class="sm:col-span-2"><dt class="{{ Ui::MICRO }}">Expected outputs</dt><dd class="rt text-sm text-slate-500">{!! $a->expected_outputs ? \App\Support\RichText::toHtml($a->expected_outputs) : '—' !!}</dd></div>
                         <div class="sm:col-span-2"><dt class="{{ Ui::MICRO }}">Outputs achieved</dt><dd class="text-sm text-slate-700 whitespace-pre-line">{{ $a->report->outputs_achieved }}</dd></div>
                         @if ($a->report->findings)<div class="sm:col-span-2"><dt class="{{ Ui::MICRO }}">Key findings</dt><dd class="text-sm text-slate-700 whitespace-pre-line">{{ $a->report->findings }}</dd></div>@endif
                         @if ($a->report->recommendations)<div class="sm:col-span-2"><dt class="{{ Ui::MICRO }}">Recommendations</dt><dd class="text-sm text-slate-700 whitespace-pre-line">{{ $a->report->recommendations }}</dd></div>@endif
@@ -640,10 +639,10 @@
         </x-slot:footer>
     </x-ui.modal>
 
-    <x-ui.modal show="showDiscard" :open="$showDiscard" size="alert" tone="red" icon="fa-trash" title="Discard this draft?" subtitle="Only drafts can be discarded. It is kept in the audit trail.">
+    <x-ui.modal show="showDiscard" :open="$showDiscard" size="alert" tone="red" icon="fa-trash" title="Delete this draft?" subtitle="Only a draft can be deleted. It is kept in the audit trail.">
         <x-slot:footer>
             <button type="button" wire:click="$set('showDiscard', false)" class="{{ Ui::BTN_NEUTRAL }}">Keep</button>
-            <button type="button" wire:click="discard" wire:loading.attr="disabled" wire:target="discard" class="{{ Ui::BTN_DANGER }}"><i class="fa-solid fa-trash text-xs"></i>Discard</button>
+            <button type="button" wire:click="discard" wire:loading.attr="disabled" wire:target="discard" class="{{ Ui::BTN_DANGER }}"><i class="fa-solid fa-trash text-xs"></i>Delete draft</button>
         </x-slot:footer>
     </x-ui.modal>
 
@@ -664,7 +663,7 @@
     </x-ui.modal>
 
     <x-ui.modal show="showReport" :open="$showReport" icon="fa-file-circle-check" title="Record the back-to-office report" subtitle="Compare outputs achieved with the expected outputs.">
-        @if ($a->expected_outputs)<div class="rounded-lg bg-slate-50 border border-slate-200 p-3 text-[13px] text-slate-600"><span class="{{ Ui::MICRO }} block">Expected outputs</span>{{ $a->expected_outputs }}</div>@endif
+        @if ($a->expected_outputs)<div class="rounded-lg bg-slate-50 border border-slate-200 p-3 text-[13px] text-slate-600"><span class="{{ Ui::MICRO }} block">Expected outcomes</span><div class="rt">{!! \App\Support\RichText::toHtml($a->expected_outputs) !!}</div></div>@endif
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <x-ui.field label="Date received" for="rp-d" error="reportReceivedOn" required><input id="rp-d" type="date" wire:model="reportReceivedOn" class="{{ Ui::CONTROL }}"></x-ui.field>
             <x-ui.field label="Report file" for="rp-f" error="reportFile"><input id="rp-f" type="file" wire:model="reportFile" accept=".pdf,.doc,.docx" class="block w-full text-[13px] text-slate-600 file:mr-3 file:px-3 file:py-2 file:rounded-lg file:border-0 file:bg-emerald-50 file:text-emerald-700 file:font-semibold"></x-ui.field>
@@ -953,7 +952,7 @@
         <x-ui.field label="Who they are" for="grp-l" error="groupLabel" required><input id="grp-l" type="text" wire:model="groupLabel" maxlength="255" class="{{ Ui::CONTROL }}" placeholder="e.g. Fund Account Managers (FAMs)"></x-ui.field>
         <div class="grid grid-cols-2 gap-4">
             <x-ui.field label="Number" for="grp-n" error="groupCount" required><input id="grp-n" type="number" min="1" max="500" wire:model="groupCount" class="{{ Ui::CONTROL }} font-numeric" placeholder="10"></x-ui.field>
-            <x-ui.field label="DSA scale" for="grp-g" error="groupGrade" required><select id="grp-g" wire:model="groupGrade" class="{{ $sel }}"><option value="">Choose…</option>@foreach (\App\Models\DsaRate::grades() as $g)<option value="{{ $g }}">{{ $g === 'INTERN' ? 'INTERN (attachees)' : 'Scale '.$g }}</option>@endforeach</select></x-ui.field>
+            <x-ui.field label="DSA scale" for="grp-g" error="groupGrade" required hint="Choose No pay for a group that takes part without DSA."><select id="grp-g" wire:model="groupGrade" class="{{ $sel }}"><option value="">Choose…</option><option value="NONE">No pay (no DSA)</option>@foreach (\App\Models\DsaRate::grades() as $g)<option value="{{ $g }}">{{ $g === 'INTERN' ? 'INTERN (attachees)' : 'Scale '.$g }}</option>@endforeach</select></x-ui.field>
         </div>
         <x-memo.role-select id="grp-r" />
         @if ($amend)<x-ui.field label="Reason for the change" for="grp-why" error="reason" required><input id="grp-why" type="text" wire:model="reason" class="{{ Ui::CONTROL }}"></x-ui.field>@endif

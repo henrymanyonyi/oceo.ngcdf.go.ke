@@ -158,7 +158,6 @@ function memoAbout(array $overrides = []): array
         'justification' => 'The departmental systems are due for their quarterly review.',
         'expected_outputs' => 'A review report and trained staff.',
         'risks' => 'Systems downtime if the review is delayed.',
-        'target_audience' => 'ICT staff and invited departmental representatives',
         'notes' => 'At the Board headquarters.',
         'approval_request' => 'This is to seek your authority for the activity and its budget.',
     ], $overrides);

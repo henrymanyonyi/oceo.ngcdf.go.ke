@@ -44,13 +44,33 @@ describe('automatic memo references', function () {
 
         $this->lifecycle->submitForReview($memo, $this->hod, ReviewOffice::AssistantChiefOfStaff);
         $number = $memo->fresh()->memo_number;
-        expect($number)->toBe("NG-CDF BOARD/ICT/001/{$this->fy}");
+        expect($number)->toBe("NG-CDF BOARD/ICT/{$this->fy}/001");
 
         $this->lifecycle->returnForCorrection($memo->fresh(), 'Add the venue cost.', assistant());
         $this->lifecycle->submitForReview($memo->fresh(), $this->hod);
 
         expect($memo->fresh()->memo_number)->toBe($number)
             ->and(DB::table('memo_sequences')->where('scope_id', $this->ict->id)->value('last_number'))->toBe(1);
+    });
+
+    it('reads NG-CDF BOARD / department / financial year / number, and the next memo of the department is the next number', function () {
+        $a = departmentMemo($this->hod);
+        $this->lifecycle->submitForReview($a, $this->hod);
+
+        expect($a->fresh()->memo_number)->toMatch('~^NG-CDF BOARD/ICT/\d{4}-\d{2}/001$~');
+    });
+
+    it('leaves an officer\'s own memo number alone and does not use up the department\'s sequence', function () {
+        $own = departmentMemo($this->hod, ['source_reference' => 'ICT/MY/REF/7']);
+        $own->forceFill(['own_reference' => true])->saveQuietly();
+        $system = departmentMemo($this->hod);
+
+        $this->lifecycle->submitForReview($own, $this->hod);
+        $this->lifecycle->submitForReview($system, $this->hod);
+
+        expect($own->fresh()->memo_number)->toBeNull()
+            ->and($own->fresh()->memoReference())->toBe('ICT/MY/REF/7')
+            ->and($system->fresh()->memo_number)->toBe("NG-CDF BOARD/ICT/{$this->fy}/001");
     });
 
     it('keeps independent sequences per department', function () {
@@ -63,9 +83,9 @@ describe('automatic memo references', function () {
         $this->lifecycle->submitDirectToCeo($b, $hrHead);
         $this->lifecycle->submitForReview($c, $this->hod);
 
-        expect($a->fresh()->memo_number)->toBe("NG-CDF BOARD/ICT/001/{$this->fy}")
-            ->and($c->fresh()->memo_number)->toBe("NG-CDF BOARD/ICT/002/{$this->fy}")
-            ->and($b->fresh()->memo_number)->toBe("NG-CDF BOARD/HR/001/{$this->fy}");
+        expect($a->fresh()->memo_number)->toBe("NG-CDF BOARD/ICT/{$this->fy}/001")
+            ->and($c->fresh()->memo_number)->toBe("NG-CDF BOARD/ICT/{$this->fy}/002")
+            ->and($b->fresh()->memo_number)->toBe("NG-CDF BOARD/HR/{$this->fy}/001");
     });
 
     it('never assigns a second number to a memo that already has one', function () {
@@ -100,7 +120,7 @@ describe('automatic memo references', function () {
         expect(collect(app(MemoDocument::class)->blockingIssues($memo))->implode(' '))->not->toContain('REF NO');
 
         $this->lifecycle->submitForReview($memo, $this->hod);
-        expect($memo->fresh()->memoReference())->toBe("NG-CDF BOARD/ICT/001/{$this->fy}");
+        expect($memo->fresh()->memoReference())->toBe("NG-CDF BOARD/ICT/{$this->fy}/001");
     });
 });
 

@@ -2,6 +2,9 @@
 
 namespace App\Livewire\Activities;
 
+use App\Exceptions\ActivityWorkflowException;
+use App\Livewire\Concerns\AutosavesAbout;
+use App\Livewire\Concerns\CleansRichText;
 use App\Livewire\Concerns\RunsActions;
 use App\Models\Activity;
 use App\Models\ActivityCategory;
@@ -19,15 +22,20 @@ use App\Services\BudgetPosition;
 use App\Services\DocumentStore;
 use App\Support\DsaPeriod;
 use App\Support\FinancialYear;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use InvalidArgumentException;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\On;
 use Livewire\Component;
 use Livewire\WithFileUploads;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /**
  * FRD PL-01..PL-04, PL-08: record a planned activity, or edit its details.
@@ -38,6 +46,8 @@ use Livewire\WithFileUploads;
 #[Layout('layouts.admin')]
 class Form extends Component
 {
+    use AutosavesAbout;
+    use CleansRichText;
     use RunsActions;
     use WithFileUploads;
 
@@ -50,7 +60,7 @@ class Form extends Component
     public bool $embedded = false;
 
     /** Step 1 of the builder, "About the activity" (4 November 2026): for a Head of Department's memo every field is required. */
-    public const ABOUT_FIELDS = ['title', 'activity_category_id', 'category_other', 'activity_type_id', 'purpose', 'justification', 'expected_outputs', 'risks', 'target_audience', 'notes', 'approval_request'];
+    public const ABOUT_FIELDS = ['title', 'activity_category_id', 'category_other', 'activity_type_id', 'purpose', 'justification', 'expected_outputs', 'risks', 'notes', 'approval_request'];
 
     /** Step 1 is complete, so step 2 (reference, dates and budget) is open. */
     public bool $aboutDone = false;
@@ -69,8 +79,6 @@ class Form extends Component
 
     /** @var list<array{heading: string, body: string}> sections the template does not cover */
     public array $memo_sections = [];
-
-    public string $target_audience = '';
 
     /** The memo's "Request for approval" as typed; empty keeps the standard wording (MemoDocument). */
     public string $approval_request = '';
@@ -130,7 +138,7 @@ class Form extends Component
             $this->activity = $activity;
             $this->loadedVersion = (string) $activity->updated_at?->toIso8601String();
             // Optional columns are NULL in the database but strings here, so cast before filling.
-            foreach (['title', 'purpose', 'expected_outputs', 'justification', 'risks', 'target_audience', 'notes', 'approval_request', 'source_reference', 'activity_category_id', 'category_other', 'activity_type_id', 'organising_department_id', 'budget_line_id', 'responsible_hod_id', 'responsible_hod_name'] as $key) {
+            foreach (['title', 'purpose', 'expected_outputs', 'justification', 'risks', 'notes', 'approval_request', 'source_reference', 'activity_category_id', 'category_other', 'activity_type_id', 'organising_department_id', 'budget_line_id', 'responsible_hod_id', 'responsible_hod_name'] as $key) {
                 $this->{$key} = (string) ($activity->{$key} ?? '');
             }
             $this->memo_sections = collect((array) $activity->memo_sections)->map(fn ($s) => ['heading' => (string) ($s['heading'] ?? ''), 'body' => (string) ($s['body'] ?? '')])->values()->all();
@@ -178,6 +186,7 @@ class Form extends Component
     /** Step 1 is checked on its own; when it is complete, step 2 opens and the page moves to it. */
     public function continueToDates(): void
     {
+        $this->cleanRichText();
         $this->validate(array_intersect_key($this->rules(), array_flip(self::ABOUT_FIELDS)));
         $this->aboutDone = true;
         $this->dispatch('about-done');
@@ -324,19 +333,18 @@ class Form extends Component
 
         return [
             'title' => ['required', 'string', 'max:255', ...$filled],
-            'purpose' => ['required', 'string', 'max:5000', ...$filled],
-            'expected_outputs' => [$full ? 'required' : 'nullable', 'string', 'max:5000', ...$filled],
-            'justification' => [$full ? 'required' : 'nullable', 'string', 'max:5000', ...$filled],
-            'risks' => [$full ? 'required' : 'nullable', 'string', 'max:5000', ...$filled],
+            'purpose' => ['required', 'string', 'max:15000', ...$filled],
+            'expected_outputs' => [$full ? 'required' : 'nullable', 'string', 'max:15000', ...$filled],
+            'justification' => [$full ? 'required' : 'nullable', 'string', 'max:15000', ...$filled],
+            'risks' => [$full ? 'required' : 'nullable', 'string', 'max:15000', ...$filled],
             'memo_sections' => ['array', 'max:10'],
             'memo_sections.*.heading' => ['required', 'string', 'max:150'],
-            'memo_sections.*.body' => ['required', 'string', 'max:5000'],
-            'target_audience' => ['nullable', 'string', 'max:255'],
+            'memo_sections.*.body' => ['required', 'string', 'max:15000'],
             'responsible_hod_id' => ['nullable', 'exists:users,id'],
             'responsible_hod_name' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string', 'max:5000'],
             // Required on every memo, the Office of the CEO's included (memos prepared on a Head's behalf), 5 November 2026.
-            'approval_request' => ['required', 'string', 'max:5000', 'regex:/\S/'],
+            'approval_request' => ['required', 'string', 'max:15000', 'regex:/\S/'],
             'activity_category_id' => ['required', 'exists:activity_categories,id'],
             'category_other' => $this->categoryRequiresDetail() ? ['required', 'string', 'max:150', 'regex:/\S/'] : ['nullable', 'string', 'max:150'],
             'activity_type_id' => [$full && $this->categoryHasTypes() ? 'required' : 'nullable', Rule::exists('activity_types', 'id')->where('activity_category_id', $this->activity_category_id ?: 0)],
@@ -368,11 +376,70 @@ class Form extends Component
     /** @return array<string, string> */
     protected function validationAttributes(): array
     {
-        return ['purpose' => 'purpose', 'source_reference' => 'memo reference', 'issued_on' => 'date issued', 'organising_department_id' => 'requesting department', 'activity_category_id' => 'category', 'category_other' => 'category (other)', 'end_date' => 'expected completion date', 'start_date' => 'planned start date', 'memo' => 'source document', 'justification' => 'introduction and justification', 'risks' => 'key risks', 'memo_sections.*.heading' => 'section heading', 'memo_sections.*.body' => 'section text', 'target_audience' => 'participants and stakeholders', 'expected_outputs' => 'expected outcomes and deliverables', 'activity_type_id' => 'activity type', 'notes' => 'notes', 'approval_request' => 'request for approval', 'responsible_hod_id' => 'Head of Department', 'responsible_hod_name' => 'Head of Department'];
+        return ['purpose' => 'purpose', 'source_reference' => 'memo reference', 'issued_on' => 'date issued', 'organising_department_id' => 'requesting department', 'activity_category_id' => 'category', 'category_other' => 'category (other)', 'end_date' => 'expected completion date', 'start_date' => 'planned start date', 'memo' => 'source document', 'justification' => 'introduction and justification', 'risks' => 'key risks', 'memo_sections.*.heading' => 'section heading', 'memo_sections.*.body' => 'section text', 'expected_outputs' => 'expected outcomes and deliverables', 'activity_type_id' => 'activity type', 'notes' => 'notes', 'approval_request' => 'request for approval', 'responsible_hod_id' => 'Head of Department', 'responsible_hod_name' => 'Head of Department'];
+    }
+
+    public function autosave(ActivityEditor $editor): void
+    {
+        $user = Auth::user();
+        $this->cleanRichText();
+        $rules = $this->rules();
+
+        $keys = ['title', 'activity_category_id', 'category_other', 'activity_type_id', 'purpose', 'justification', 'expected_outputs', 'risks', 'approval_request', 'notes'];
+        $attributes = $this->autosavableAbout($rules, $keys);
+
+        // Extra sections are saved when they are complete, as on Save.
+        $sections = array_values(array_filter($this->memo_sections, fn ($s) => filled($s['heading'] ?? null) && filled($s['body'] ?? null)));
+        if (count($sections) <= 10 && Validator::make(['memo_sections' => $sections], ['memo_sections.*.heading' => ['string', 'max:150'], 'memo_sections.*.body' => ['string', 'max:15000']])->passes()) {
+            $attributes['memo_sections'] = $sections === [] ? null : $sections;
+        }
+
+        try {
+            if ($this->activity) {
+                // Quiet: not if it is no longer a draft, or someone else saved it after this page opened.
+                if (! $this->activity->status->isFreelyEditable() || $this->activity->fresh()?->updated_at?->toIso8601String() !== $this->loadedVersion) {
+                    return;
+                }
+                $editor->update($this->activity, $attributes, $user);
+                $this->activity->refresh();
+                $this->loadedVersion = (string) $this->activity->updated_at?->toIso8601String();
+                $this->autosavedAt = now()->format('H:i');
+
+                return;
+            }
+
+            // The first autosave makes the draft, once what a draft needs is valid (title, category, department, dates).
+            $needed = ['title', 'activity_category_id', 'category_other', 'organising_department_id', 'start_date', 'end_date', 'issued_on', 'source_reference', 'source_received_on', 'budget_line_id'];
+            $values = collect($needed)->mapWithKeys(fn ($k) => [$k => $this->{$k} ?? null])->all();
+            if (! $this->embedded || ! isset($attributes['title']) || ! isset($attributes['activity_category_id']) || Validator::make($values, Arr::only($rules, $needed))->fails()) {
+                return;
+            }
+
+            $details = $attributes + collect($values)->only(['organising_department_id', 'start_date', 'budget_line_id', 'source_reference', 'source_received_on', 'issued_on'])->map(fn ($v) => $v === '' ? null : $v)->all();
+            $details['purpose'] ??= '';
+            $details['days'] = $this->dayCount();
+            $details['category_other'] = $this->categoryRequiresDetail() ? trim((string) $this->category_other) : null;
+            if (! $this->isOffice()) {
+                unset($details['source_reference'], $details['source_received_on']);
+            } else {
+                unset($details['issued_on']);
+            }
+
+            $activity = $editor->create($details, $user);
+            $this->activity = $activity;
+            $this->loadedVersion = (string) $activity->fresh()?->updated_at?->toIso8601String();
+            $this->autosavedAt = now()->format('H:i');
+            $url = $this->isOffice() ? route('activities.edit', $activity) : route('memos.edit', $activity);
+            $this->js("history.replaceState(history.state, '', '{$url}')");
+            $this->dispatch('memo-saved', id: $activity->id, created: false);
+        } catch (ActivityWorkflowException|AuthorizationException|InvalidArgumentException|HttpException) {
+            // Autosave never interrupts: Save and Continue report anything that is wrong.
+        }
     }
 
     public function save(ActivityEditor $editor, DocumentStore $documents): void
     {
+        $this->cleanRichText();
         $data = $this->validate();
         $user = Auth::user();
 
@@ -390,7 +457,7 @@ class Form extends Component
 
         $data['days'] = $this->dayCount();
         $data['category_other'] = $this->categoryRequiresDetail() ? trim((string) $data['category_other']) : null;
-        $fields = ['title', 'purpose', 'expected_outputs', 'justification', 'risks', 'memo_sections', 'target_audience', 'notes', 'approval_request', 'activity_category_id', 'category_other', 'activity_type_id', 'organising_department_id',
+        $fields = ['title', 'purpose', 'expected_outputs', 'justification', 'risks', 'memo_sections', 'notes', 'approval_request', 'activity_category_id', 'category_other', 'activity_type_id', 'organising_department_id',
             'budget_line_id', 'start_date', 'days', 'count_externals_in_per_head'];
         $fields = $this->isOffice()
             ? [...$fields, 'source_reference', 'source_received_on', 'responsible_hod_id', 'responsible_hod_name']
