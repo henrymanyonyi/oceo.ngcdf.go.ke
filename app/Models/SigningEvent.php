@@ -46,6 +46,12 @@ class SigningEvent extends Model
         return $this->belongsTo(User::class);
     }
 
+    /** The officer who signed through a delegated link, who has no account (App\Services\Signing::signAsStaff). */
+    public function staff(): BelongsTo
+    {
+        return $this->belongsTo(Staff::class)->withTrashed();
+    }
+
     /** @return BelongsTo<UserSignature, $this> */
     public function signature(): BelongsTo
     {

@@ -60,3 +60,21 @@ it('takes a group through approval and never treats it as a named officer', func
     $this->actingAs(chiefOfStaff())->get(route('activities.show', [$memo, 'tab' => 'team']))->assertOk()->assertSee('5 × FAMs');
     $this->actingAs($this->hod)->get(route('memos.document', $memo))->assertOk();
 });
+
+it('adds a group by number with no pay: on the team and in the annex, with no DSA and no warning (3 Dec 2026)', function () {
+    $memo = departmentMemo($this->hod, ['days' => 3]);
+    app(ActivityEditor::class)->addLocation($memo, ['county_id' => County::query()->where('name', 'Kisumu')->value('id')], $this->hod);
+
+    Livewire::actingAs($this->hod)->test(Team::class, ['activity' => $memo])
+        ->set('groupLabel', 'Community volunteers')->set('groupCount', '12')->set('groupGrade', 'NONE')
+        ->call('addGroup')->assertHasNoErrors()->assertSee('12 × Community volunteers');
+
+    $group = $memo->participants()->whereNotNull('group_label')->sole();
+    $before = $memo->fresh()->estimated_total;
+    expect($group)->job_grade->toBeNull()->headcount->toBe(12)->and($group->isUnpaidGroup())->toBeTrue()
+        ->and($memo->costs()->where('activity_participant_id', $group->id)->count())->toBe(0)
+        ->and(collect(app(MemoDocument::class)->issues($memo->fresh()))->pluck('message')->implode(' '))->not->toContain('Community volunteers')
+        ->and(collect(app(MemoDocument::class)->data($memo->fresh())['itinerary'])->firstWhere('name', 'Community volunteers')['designation'])->toBe('12 officers (no pay)')
+        ->and($memo->fresh()->staff_count)->toBeGreaterThanOrEqual(12)
+        ->and($memo->fresh()->estimated_total)->toBe($before);
+});

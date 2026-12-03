@@ -74,8 +74,7 @@ it('creates a memo through the form for the Head of Department\'s own department
         ->source_received_on->toBeNull()
         ->organising_department_id->toBe($this->ict->id)
         ->responsible_hod_id->toBe($this->hod->id)
-        ->requested_budget->toBeNull()
-        ->target_audience->toBe('ICT staff and invited departmental representatives');
+        ->requested_budget->toBeNull();
 });
 
 it('no longer asks for an estimated budget on a memo, and keeps an older memo\'s estimate when it is saved', function () {

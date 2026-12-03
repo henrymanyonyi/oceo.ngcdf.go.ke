@@ -34,7 +34,7 @@
     <div class="flex-1 min-h-0 flex flex-col {{ Ui::CARD }}">
         @if ($staff->isEmpty())
             @if ($needsSearch && mb_strlen(trim($search)) < \App\Services\StaffVisibility::MIN_SEARCH)
-                <x-ui.empty icon="fa-magnifying-glass" title="Search for an officer" line="Type at least two letters of a name or PF number. The full staff directory is open only to the CEO and the System Administrator." />
+                <x-ui.empty icon="fa-magnifying-glass" title="Search for an officer" line="Type at least two letters of a name or PF number. The full staff directory is open only to the CEO, the System Administrator and the Head of the department that keeps the staff register." />
             @else
                 <x-ui.empty icon="fa-id-badge" title="No staff" :line="$search || $department_id ? 'No officer matches the filters.' : ($unitScoped ? 'No officer of your department is on the staff list yet. Add them one by one or import a list.' : 'Import the HR staff list or add officers one by one.')" />
             @endif

@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Memos;
 
+use App\Enums\PreparationCapacity;
 use App\Livewire\Concerns\RunsActions;
 use App\Models\Activity;
 use App\Models\ActivityType;
@@ -14,6 +15,7 @@ use App\Services\MemoTracker;
 use App\Support\FinancialYear;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -44,6 +46,9 @@ class Board extends Component
     public ?int $requestStaffId = null;
 
     public string $requestPurpose = '';
+
+    /** In what capacity the officer prepares the memo (App\Enums\PreparationCapacity): chosen by the Head, never assumed. */
+    public string $requestCapacity = '';
 
     public int $requestDays = 7;
 
@@ -85,7 +90,7 @@ class Board extends Component
     {
         abort_unless(Auth::user()->isHeadOfDepartment(), 403);
         $this->resetValidation();
-        $this->reset(['requestSearch', 'requestStaffId', 'requestPurpose', 'issuedUrl']);
+        $this->reset(['requestSearch', 'requestStaffId', 'requestPurpose', 'requestCapacity', 'issuedUrl']);
         $this->requestDays = 7;
         $this->showRequest = true;
     }
@@ -103,9 +108,10 @@ class Board extends Component
             'requestStaffId' => ['required', 'exists:staff,id'],
             'requestPurpose' => ['nullable', 'string', 'max:2000'],
             'requestDays' => ['required', 'integer', 'min:1', 'max:'.DelegatedMemos::MAX_DAYS],
-        ], ['requestStaffId.required' => 'Choose the officer.'], ['requestPurpose' => 'instructions', 'requestDays' => 'days the link lasts']);
+            'requestCapacity' => ['required', Rule::enum(PreparationCapacity::class)],
+        ], ['requestStaffId.required' => 'Choose the officer.', 'requestCapacity.required' => 'Say in what capacity the officer prepares the memo.'], ['requestPurpose' => 'instructions', 'requestDays' => 'days the link lasts', 'requestCapacity' => 'capacity']);
 
-        $result = $this->attempt(fn () => $memos->request(Auth::user(), Staff::query()->findOrFail($this->requestStaffId), $this->requestPurpose, $this->requestDays));
+        $result = $this->attempt(fn () => $memos->request(Auth::user(), Staff::query()->findOrFail($this->requestStaffId), $this->requestPurpose, $this->requestDays, capacity: PreparationCapacity::from($this->requestCapacity)));
         if (is_array($result)) {
             $this->issuedUrl = $result[1];
             $this->tab = 'from_staff';

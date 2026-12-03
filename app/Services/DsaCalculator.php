@@ -138,6 +138,13 @@ class DsaCalculator
                     ->where('is_computed', true)
                     ->first();
 
+                // A group by number with no pay (3 December 2026): no DSA, and no line left from an earlier scale.
+                if ($participant->isUnpaidGroup()) {
+                    $line?->delete();
+
+                    continue;
+                }
+
                 $grade = DsaRate::gradeFor($participant->job_grade ?? $participant->staff?->job_grade, $participant->staff?->employment_type);
                 $rate = $travels ? DsaRate::lookup($grade, $activity->start_date) : null;
 

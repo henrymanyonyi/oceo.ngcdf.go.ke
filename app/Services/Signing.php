@@ -9,6 +9,7 @@ use App\Exceptions\ActivityWorkflowException;
 use App\Models\Activity;
 use App\Models\SigningChallenge;
 use App\Models\SigningEvent;
+use App\Models\Staff;
 use App\Models\User;
 use App\Notifications\ActivityAlert;
 use App\Support\MobileNumber;
@@ -229,11 +230,49 @@ class Signing
     }
 
     /**
+     * An officer who prepared the memo through a Head of Department's delegated link signs it as its preparer, in their own
+     * name (3 December 2026). They have no account, so there is no drawn signature and no password: the signing is
+     * confirmed by a code sent to the email and mobile the staff list holds for them (App\Services\DelegatedMemos), recorded
+     * against their staff record, and shown on the memo as "Signed in OCEO" with its verification code. The hash leaves out the
+     * fields only the Head's forwarding sets (preparerFingerprint()), so forwarding does not undo the officer's signing.
+     */
+    public function signAsStaff(Activity $activity, Staff $staff, ?string $designation = null): SigningEvent
+    {
+        $designation ??= trim(($staff->designation?->name ?? 'Officer').($staff->department ? ', '.$staff->department->name : ''));
+
+        $event = new SigningEvent;
+        $event->forceFill([
+            'activity_id' => $activity->id,
+            'user_id' => null,
+            'staff_id' => $staff->id,
+            'action' => SigningAction::Prepared,
+            'role' => 'officer',
+            'signer_name' => $staff->name,
+            'designation' => $designation,
+            'user_signature_id' => null,
+            'content_hash' => $this->fingerprint($activity, preparer: true),
+            'verification_code' => $this->newVerificationCode(),
+            'auth_method' => $this->stepUpRequired() ? 'link_code' : 'session',
+            'signing_challenge_id' => null,
+            'ip_address' => request()?->ip(),
+            'user_agent' => mb_substr((string) request()?->userAgent(), 0, 500) ?: null,
+            'signed_at' => now(),
+        ])->save();
+        $this->accessLog->log('officer_signed', $activity, ['staff_id' => $staff->id]);
+
+        return $event;
+    }
+
+    /**
      * The hash of what the memo says: its details, dates, team, places and planned costs, never its
      * status, workflow dates, actual spending or attendance. Any change to the content after signing
      * gives another hash, so the earlier signature no longer stands for the memo as it now reads.
+     *
+     * $preparer: the hash an officer's signing as the preparer carries. It leaves out what the Head sets when forwarding
+     * the memo (their signing designation and "acting" choice, the issue date, the reference), so that step does not
+     * change what the officer signed.
      */
-    public function fingerprint(Activity $activity): string
+    public function fingerprint(Activity $activity, bool $preparer = false): string
     {
         $a = Activity::query()->with(['participants', 'costs.participant', 'locations'])->findOrFail($activity->id);
         $date = fn ($d) => $d?->toDateString();
@@ -248,7 +287,10 @@ class Signing
                 'department' => $a->organising_department_id, 'budget_line' => $a->budget_line_id, 'requested_budget' => (string) $a->requested_budget,
                 'start' => $date($a->start_date), 'end' => $date($a->end_date), 'days' => $a->days, 'nights' => $a->nights,
                 'responsible_hod' => $a->responsible_hod_id ?? $a->responsible_hod_name, 'hod_designation' => $a->hod_designation, 'hod_acting' => (bool) $a->hod_acting,
-            ],
+            ] + ($a->memo_from !== null || $a->memo_prepared_by !== null || $a->preparation_capacity !== null ? [
+                // Added to the hash only where used, so a memo signed before these fields existed keeps its signatures.
+                'authoring' => [$a->memo_from, $a->memo_prepared_by, $a->preparation_capacity?->value],
+            ] : []),
             'team' => $a->participants->map(fn ($p) => [
                 $p->staff_id, $p->external_name, $p->external_organisation, $p->group_label, $p->headcount, $p->job_grade,
                 $p->role?->value, $p->role_other, $date($p->start_date), $date($p->end_date), $p->days_planned, $p->rate_source, (string) $p->rate_amount, $p->rate_unit?->value,
@@ -260,18 +302,35 @@ class Signing
             ])->sort()->values()->all(),
         ];
 
+        if ($preparer) {
+            // Also the reference and the issue date: the Head gives the date, and the reference is numbered on first submission.
+            unset($content['memo']['hod_designation'], $content['memo']['hod_acting'], $content['memo']['memo_number'], $content['memo']['source_reference'], $content['memo']['issued_on']);
+        }
+
         return hash('sha256', json_encode($content, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
     }
 
     /** The latest signing of this memo for this action, and whether it still stands for the memo as it reads now. */
-    public function latest(Activity $activity, SigningAction $action, ?string $currentHash = null): ?array
+    public function latest(Activity $activity, SigningAction $action, ?string $currentHash = null, bool $accountsOnly = false): ?array
     {
-        $event = SigningEvent::query()->with('signature')->where('activity_id', $activity->id)->where('action', $action->value)->latest('id')->first();
+        $event = SigningEvent::query()->with('signature')->where('activity_id', $activity->id)->where('action', $action->value)
+            ->when($accountsOnly, fn ($q) => $q->whereNotNull('user_id'))->latest('id')->first();
         if (! $event) {
             return null;
         }
 
         return ['event' => $event, 'valid' => hash_equals($event->content_hash, $currentHash ?? $this->fingerprint($activity))];
+    }
+
+    /** The latest signing of the memo by its preparing officer (no account), and whether it still stands for the memo as it reads now. */
+    public function latestByStaff(Activity $activity, SigningAction $action, ?string $currentPreparerHash = null): ?array
+    {
+        $event = SigningEvent::query()->where('activity_id', $activity->id)->where('action', $action->value)->whereNotNull('staff_id')->latest('id')->first();
+        if (! $event) {
+            return null;
+        }
+
+        return ['event' => $event, 'valid' => hash_equals($event->content_hash, $currentPreparerHash ?? $this->fingerprint($activity, preparer: true))];
     }
 
     /**
@@ -282,14 +341,14 @@ class Signing
      */
     public function verify(string $code): ?array
     {
-        $event = SigningEvent::query()->with(['activity', 'user'])->where('verification_code', strtoupper(trim($code)))->first();
+        $event = SigningEvent::query()->with(['activity', 'user', 'staff'])->where('verification_code', strtoupper(trim($code)))->first();
         if (! $event || ! $event->activity) {
             return null;
         }
 
         $newer = SigningEvent::query()->where('activity_id', $event->activity_id)->where('action', $event->action->value)->where('id', '>', $event->id)->latest('id')->first();
 
-        return ['event' => $event, 'valid' => hash_equals($event->content_hash, $this->fingerprint($event->activity)), 'superseded_by' => $newer];
+        return ['event' => $event, 'valid' => hash_equals($event->content_hash, $this->fingerprint($event->activity, preparer: $event->staff_id !== null)), 'superseded_by' => $newer];
     }
 
     private function openChallenge(User $user, Activity $activity, SigningAction $action, bool $lock = false): ?SigningChallenge

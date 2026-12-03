@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\ActivityStatus;
 use App\Enums\DecisionMode;
 use App\Enums\ImprestStatus;
+use App\Enums\PreparationCapacity;
 use App\Enums\Rag;
 use App\Enums\ReviewOffice;
 use App\Enums\SubmissionRoute;
@@ -40,6 +41,9 @@ class Activity extends Model
 
     use SoftDeletes;
 
+    /** The memo's formatted sections (App\Support\RichText): cleaned wherever they are saved (ActivityEditor). */
+    public const RICH_FIELDS = ['purpose', 'expected_outputs', 'justification', 'risks', 'approval_request'];
+
     protected $fillable = [
         'reference',
         'title',
@@ -60,7 +64,10 @@ class Activity extends Model
         'budget_line_id',
         'organising_department_id',
         'target_audience',
+        'memo_from',
+        'memo_prepared_by',
         'source_reference',
+        'own_reference',
         'source_received_on',
         'issued_on',
         'start_date',
@@ -100,11 +107,14 @@ class Activity extends Model
             'source_received_on' => 'date',
             'issued_on' => 'date',
             'hod_acting' => 'boolean',
+            'preparation_capacity' => PreparationCapacity::class,
+            'officer_signs' => 'boolean',
             'actual_start_date' => 'date',
             'actual_end_date' => 'date',
             'report_due_on' => 'date',
             'approved_at' => 'datetime',
             'memo_numbered_at' => 'datetime',
+            'own_reference' => 'boolean',
             'compliance_override_at' => 'datetime',
             'submitted_at' => 'datetime',
             'commenced_at' => 'datetime',

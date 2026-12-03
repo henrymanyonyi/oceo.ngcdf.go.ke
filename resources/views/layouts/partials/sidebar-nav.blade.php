@@ -55,7 +55,7 @@
         ],
         'Office of the CEO' => [
             ['route' => 'links.index', 'match' => 'links.*', 'icon' => 'fa-link', 'label' => 'Submission links', 'can' => 'links.manage', 'hidden' => ! config('activities.submission_links')],
-            ['route' => 'staff.index', 'match' => 'staff.*', 'icon' => 'fa-id-badge', 'label' => 'Staff list', 'can' => 'staff.directory'],
+            ['route' => 'staff.index', 'match' => 'staff.*', 'icon' => 'fa-id-badge', 'label' => 'Staff list', 'can' => ['staff.directory', 'staff.register'], 'hidden' => ! ($user->can('staff.directory') || app(\App\Services\StaffRecords::class)->mayRegister($user))],
             ['route' => 'settings.reference', 'match' => 'settings.*', 'icon' => 'fa-sliders', 'label' => 'Reference data', 'can' => 'reference.manage'],
             ['route' => 'users.index', 'match' => 'users.*', 'icon' => 'fa-users-gear', 'label' => 'User accounts', 'can' => 'users.manage'],
             ['route' => 'signatures.index', 'match' => 'signatures.index', 'icon' => 'fa-signature', 'label' => 'Signatures', 'can' => 'signatures.verify'],

@@ -24,7 +24,7 @@
         <a href="{{ route('memos.document', $a) }}" target="_blank" onclick="this.href = this.href.split('?')[0] + '?t=' + Date.now()" rel="noopener" class="{{ Ui::BTN_NEUTRAL }}"><i class="fa-solid fa-file-pdf text-xs text-red-600"></i>Preview memo</a>
         @if ($editable)
             @if ($canDiscard)
-                <button type="button" wire:click="$set('showDiscard', true)" class="{{ Ui::BTN_NEUTRAL }} hover:!text-red-600"><i class="fa-solid fa-trash text-xs"></i>Discard draft</button>
+                <button type="button" wire:click="$set('showDiscard', true)" class="{{ Ui::BTN_NEUTRAL }} hover:!text-red-600"><i class="fa-solid fa-trash text-xs"></i>Delete draft</button>
             @endif
             @unless ($a->isWithPreparer())
                 <a href="{{ route('memos.edit', $a) }}" wire:navigate class="{{ Ui::BTN_NEUTRAL }}"><i class="fa-solid fa-pen-to-square text-xs"></i>Continue editing</a>
@@ -41,7 +41,10 @@
 
     @if ($a->isDelegated())
         <div class="px-4 py-3 rounded-lg text-sm bg-violet-50 border border-violet-200 text-violet-800">
-            <i class="fa-solid fa-user-check mr-2"></i>Prepared by <strong>{{ $a->submitted_by_name }}</strong>@if ($a->preparedBy?->designation_id) ({{ $a->preparedBy->designation?->name }})@endif at the request of {{ $a->responsibleHodLabel() ?? 'the Head of Department' }}.
+            <i class="fa-solid fa-user-check mr-2"></i>Prepared by <strong>{{ $a->submitted_by_name }}</strong>@if ($a->preparedBy?->designation_id) ({{ $a->preparedBy->designation?->name }})@endif at the request of {{ $a->responsibleHodLabel() ?? 'the Head of Department' }}@if ($a->preparation_capacity), {{ \Illuminate\Support\Str::lower($a->preparation_capacity->label()) }}@endif.
+            @if ($s === ActivityStatus::WithHod && $a->officer_signs !== null)
+                {{ $a->officer_signs ? $a->submitted_by_name.' has signed it as its preparer; forwarding it does not replace that signature. Your own sign-off is still needed to send it on.' : $a->submitted_by_name.' left it for you to sign: it carries your name when you forward it, and says they prepared it.' }}
+            @endif
             @if ($a->isWithPreparer())
                 {{ $s === ActivityStatus::ReturnedToPreparer ? 'Returned to them for changes.' : 'They are still preparing it.' }} It comes to you for review when they submit it; you cannot change it meanwhile.
             @elseif ($s === ActivityStatus::WithHod)
@@ -145,11 +148,10 @@
             <dl class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div><dt class="{{ Ui::MICRO }}">Category · type</dt><dd class="text-sm text-slate-700">{{ $a->categoryLabel() }}{{ $a->type ? ' · '.$a->type->name : '' }}</dd></div>
                 <div><dt class="{{ Ui::MICRO }}">Dates</dt><dd class="text-sm text-slate-700 font-numeric">{{ Ui::dateRange($a->start_date, $a->end_date) }} · {{ $a->days }} {{ Str::plural('day', $a->days) }}</dd></div>
-                <div class="sm:col-span-2"><dt class="{{ Ui::MICRO }}">Purpose</dt><dd class="text-sm text-slate-700 whitespace-pre-line">{{ $a->purpose }}</dd></div>
-                <div class="sm:col-span-2"><dt class="{{ Ui::MICRO }}">Justification</dt><dd class="text-sm whitespace-pre-line {{ $a->justification ? 'text-slate-700' : 'text-slate-400 italic' }}">{{ $a->justification ?: 'Not given' }}</dd></div>
-                <div class="sm:col-span-2"><dt class="{{ Ui::MICRO }}">Expected outcomes and deliverables</dt><dd class="text-sm whitespace-pre-line {{ $a->expected_outputs ? 'text-slate-700' : 'text-slate-400 italic' }}">{{ $a->expected_outputs ?: 'Not given' }}</dd></div>
-                @if ($a->approval_request)<div class="sm:col-span-2"><dt class="{{ Ui::MICRO }}">Request for approval</dt><dd class="text-sm text-slate-700 whitespace-pre-line">{{ $a->approval_request }}</dd></div>@endif
-                <div class="sm:col-span-2"><dt class="{{ Ui::MICRO }}">Participants and stakeholders</dt><dd class="text-sm {{ $a->target_audience ? 'text-slate-700' : 'text-slate-400 italic' }}">{{ $a->target_audience ?: 'Not given' }}</dd></div>
+                <div class="sm:col-span-2"><dt class="{{ Ui::MICRO }}">Objectives</dt><dd class="rt text-sm text-slate-700">{!! \App\Support\RichText::toHtml($a->purpose) !!}</dd></div>
+                <div class="sm:col-span-2"><dt class="{{ Ui::MICRO }}">Justification</dt><dd class="rt text-sm {{ $a->justification ? 'text-slate-700' : 'text-slate-400 italic' }}">{!! $a->justification ? \App\Support\RichText::toHtml($a->justification) : 'Not given' !!}</dd></div>
+                <div class="sm:col-span-2"><dt class="{{ Ui::MICRO }}">Expected outcomes</dt><dd class="rt text-sm {{ $a->expected_outputs ? 'text-slate-700' : 'text-slate-400 italic' }}">{!! $a->expected_outputs ? \App\Support\RichText::toHtml($a->expected_outputs) : 'Not given' !!}</dd></div>
+                @if ($a->approval_request)<div class="sm:col-span-2"><dt class="{{ Ui::MICRO }}">Request for approval</dt><dd class="rt text-sm text-slate-700">{!! \App\Support\RichText::toHtml($a->approval_request) !!}</dd></div>@endif
                 <div class="sm:col-span-2"><dt class="{{ Ui::MICRO }}">Venue and location</dt>
                     <dd class="text-sm text-slate-700">
                         @forelse ($a->locations as $loc)
@@ -203,15 +205,15 @@
         </x-slot:footer>
     </x-ui.modal>
 
-    <x-ui.modal show="showDiscard" :open="$showDiscard" size="alert" tone="red" icon="fa-trash" title="Discard this draft?" subtitle="It is removed from your list. Nothing has been sent to anyone.">
+    <x-ui.modal show="showDiscard" :open="$showDiscard" size="alert" tone="red" icon="fa-trash" title="Delete this draft?" subtitle="It is removed from your list and can no longer be opened. Nothing has been sent to anyone, and only a draft can be deleted.">
         <x-slot:footer>
             <button type="button" wire:click="$set('showDiscard', false)" class="{{ Ui::BTN_NEUTRAL }}">Keep it</button>
-            <button type="button" wire:click="discard" wire:loading.attr="disabled" wire:target="discard" class="{{ Ui::BTN_DANGER }}"><i class="fa-solid fa-trash text-xs"></i>Discard draft</button>
+            <button type="button" wire:click="discard" wire:loading.attr="disabled" wire:target="discard" class="{{ Ui::BTN_DANGER }}"><i class="fa-solid fa-trash text-xs"></i>Delete draft</button>
         </x-slot:footer>
     </x-ui.modal>
 
     <x-ui.modal show="showReport" :open="$showReport" size="large" icon="fa-file-circle-check" title="Activity report" subtitle="What the activity achieved and what was actually spent. The amounts count against your budget as soon as you submit; the Office of the CEO then accepts the report or returns it for correction.">
-        <x-ui.field label="What the activity achieved" for="r-o" error="outputsAchieved" required :hint="$a->expected_outputs ? 'Expected: '.Str::limit($a->expected_outputs, 200) : null">
+        <x-ui.field label="What the activity achieved" for="r-o" error="outputsAchieved" required :hint="$a->expected_outputs ? 'Expected: '.Str::limit(\App\Support\RichText::text($a->expected_outputs), 200) : null">
             <textarea id="r-o" wire:model="outputsAchieved" rows="4" maxlength="5000" class="{{ Ui::CONTROL }}"></textarea>
         </x-ui.field>
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">

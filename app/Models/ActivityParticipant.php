@@ -155,6 +155,15 @@ class ActivityParticipant extends Model
         return $this->group_label !== null;
     }
 
+    /** The value of the group form's "DSA scale" list that means no pay: the group is on the team but gets no DSA. */
+    public const NO_PAY = 'NONE';
+
+    /** A group by number that is not paid: no DSA scale (3 December 2026). Its line stays on the team and in the annex, with no cost. */
+    public function isUnpaidGroup(): bool
+    {
+        return $this->isGroup() && blank($this->job_grade);
+    }
+
     /** How many people this line is: the group's number, otherwise one. */
     public function people(): int
     {

@@ -18,6 +18,7 @@ use App\Services\ActivityEditor;
 use App\Services\ActivityLifecycle;
 use App\Services\AppSettings;
 use App\Services\MemoDocument;
+use App\Support\FileName;
 use App\Support\FinancialYear;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
@@ -53,10 +54,13 @@ it('builds the memo from what was captured, with every annex total agreeing with
         ->and(array_sum(array_column($data['byDepartment'], 'amount')))->toBe($total)
         ->and(array_sum(array_column($data['detailed'], 'amount')))->toBe($total)
         ->and($data['request'])->toContain('<strong>Kshs.'.number_format(intdiv($total, 100)).'</strong>')->toContain('Annex: A attached hereto')
-        ->and(collect($data['sections'])->pluck('heading')->all())->toBe(['Introduction', 'Objectives', 'Key Risks to be mitigated', 'Programme'])
+        ->and(collect($data['sections'])->pluck('heading')->all())->toBe(['Introduction', 'Objectives', 'Expected Outcomes', 'Participants', 'Key Risks to be mitigated', 'Programme'])
         ->and(collect($data['sections'])->firstWhere('heading', 'Key Risks to be mitigated')['bullets'])->toBe(['Delays if the county is not ready.'])
-        ->and(collect($data['sections'])->firstWhere('heading', 'Objectives')['bullets'])->toBe(['Train ward officers.', 'Hand over the new system.', 'Expected outcomes: Officers trained', 'Participants and stakeholders: Ward officers'])
-        ->and(collect($data['sections'])->pluck('number')->all())->toBe(['1.0', '2.0', '3.0', '4.0']);
+        ->and(collect($data['sections'])->firstWhere('heading', 'Objectives')['bullets'])->toBe(['Train ward officers.', 'Hand over the new system.'])
+        // Expected Outcomes and Participants are sections of their own, not lines of the Objectives (3 December 2026).
+        ->and(collect($data['sections'])->firstWhere('heading', 'Expected Outcomes')['bullets'])->toBe(['Officers trained'])
+        ->and(collect($data['sections'])->firstWhere('heading', 'Participants')['bullets'])->toHaveCount($this->memo->participants()->count())
+        ->and(collect($data['sections'])->pluck('number')->all())->toBe(['1.0', '2.0', '3.0', '4.0', '5.0', '6.0']);
 
     // Three 5 officers on the same DSA are one row of three, like the paper budget.
     $dsa = collect($data['detailed'])->where('item', 'DSA')->where('scale', '5')->sole();
@@ -130,11 +134,12 @@ it('produces the PDF with each annex on its own page, for the department and the
         ->toContain('INTERNAL MEMO')->toContain('REF NO:')->toContain('NG-CDF BOARD/ICT/001/2026')
         ->toContain('Annex: A')->toContain('Activity Budget Request')->toContain('AMOUNT (KSHS)')->toContain('Participants')
         ->toContain('<li>Delays if the county is not ready.</li>')
-        ->toContain('4.0&nbsp;&nbsp;&nbsp;Programme')
-        ->toContain('5.0&nbsp;&nbsp;&nbsp;Request for approval');
+        ->toContain('3.0&nbsp;&nbsp;&nbsp;Expected Outcomes')->toContain('4.0&nbsp;&nbsp;&nbsp;Participants')
+        ->toContain('6.0&nbsp;&nbsp;&nbsp;Programme')
+        ->toContain('7.0&nbsp;&nbsp;&nbsp;Request for approval');
 
     $this->actingAs($this->hod)->get(route('memos.document', ['activity' => $this->memo, 'download' => 1]))
-        ->assertOk()->assertHeader('content-disposition', 'attachment; filename='.$this->memo->reference.'-activity-memo-RESTRICTED.pdf');
+        ->assertOk()->assertHeader('content-disposition', 'attachment; filename='.FileName::fromReference($this->memo->memo_number ?: ($this->memo->source_reference ?: $this->memo->reference)));
     $this->actingAs(chiefOfStaff())->get(route('memos.document', $this->memo))->assertOk();
     $this->actingAs(headOfDepartment(Department::query()->where('name', '!=', 'ICT')->firstOrFail()))->get(route('memos.document', $this->memo))->assertForbidden();
     $this->actingAs(User::factory()->admin()->create())->get(route('memos.document', $this->memo))->assertForbidden();

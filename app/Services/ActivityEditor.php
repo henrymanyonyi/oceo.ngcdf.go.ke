@@ -20,6 +20,7 @@ use App\Models\Staff;
 use App\Models\User;
 use App\Support\DsaPeriod;
 use App\Support\Money;
+use App\Support\RichText;
 use App\Support\WorkingDays;
 use Closure;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -99,6 +100,8 @@ class ActivityEditor
             $this->assertBudgetLineInUnit($attributes['budget_line_id'] ?? null, (int) $attributes['organising_department_id'], $region);
         }
 
+        $attributes = $this->cleanRichText($attributes);
+
         return DB::transaction(function () use ($attributes, $user, $actorName, $region) {
             $activity = new Activity($this->withDates($attributes));
             $activity->forceFill(['originating_region_id' => $region]);
@@ -131,7 +134,7 @@ class ActivityEditor
             }
         }
 
-        $attributes = $this->withDates($attributes + ['start_date' => $activity->start_date, 'days' => $activity->days]);
+        $attributes = $this->withDates($this->cleanRichText($attributes) + ['start_date' => $activity->start_date, 'days' => $activity->days]);
 
         if (! $activity->status->isFreelyEditable()
             && ($activity->start_date->toDateString() !== Carbon::parse($attributes['start_date'])->toDateString() || (int) $attributes['days'] !== $activity->days)) {
@@ -154,6 +157,27 @@ class ActivityEditor
         });
 
         return $activity;
+    }
+
+    /**
+     * The memo's formatted sections as they are stored: only what App\Support\RichText allows, whatever sent it
+     * (the editor, an import, a call from another component). Extra sections' text is cleaned the same way.
+     *
+     * @param  array<string, mixed>  $attributes
+     * @return array<string, mixed>
+     */
+    private function cleanRichText(array $attributes): array
+    {
+        foreach (Activity::RICH_FIELDS as $field) {
+            if (array_key_exists($field, $attributes) && is_string($attributes[$field])) {
+                $attributes[$field] = RichText::clean($attributes[$field]);
+            }
+        }
+        if (isset($attributes['memo_sections']) && is_array($attributes['memo_sections'])) {
+            $attributes['memo_sections'] = array_map(fn ($s) => is_array($s) ? array_merge($s, ['body' => RichText::clean((string) ($s['body'] ?? ''))]) : $s, $attributes['memo_sections']);
+        }
+
+        return $attributes;
     }
 
     /**
@@ -443,7 +467,7 @@ class ActivityEditor
 
     /**
      * Officers added by number without their names, e.g. 10 Fund Account Managers (26 October 2026): a label,
-     * the number and their DSA scale. DSA is the scale's rate × nights × the number; there is no availability
+     * the number and their DSA scale, or no pay (job_grade ActivityParticipant::NO_PAY: no DSA line at all). DSA is the scale's rate × nights × the number; there is no availability
      * or field-day check, as nobody is named.
      *
      * @param  array{group_label: string, headcount: int|string, job_grade: string}  $data
@@ -456,15 +480,16 @@ class ActivityEditor
 
         $label = trim((string) $data['group_label']);
         $headcount = (int) $data['headcount'];
-        $grade = DsaRate::normaliseGrade((string) $data['job_grade']);
+        $unpaid = ($data['job_grade'] ?? null) === ActivityParticipant::NO_PAY;
+        $grade = $unpaid ? null : DsaRate::normaliseGrade((string) $data['job_grade']);
         if ($label === '') {
             throw new ActivityWorkflowException('Say who they are, e.g. Fund Account Managers (FAMs).');
         }
         if ($headcount < 1 || $headcount > 500) {
             throw new ActivityWorkflowException('Give the number of officers, from 1 to 500.');
         }
-        if ($grade === null) {
-            throw new ActivityWorkflowException('Choose their DSA scale.');
+        if ($grade === null && ! $unpaid) {
+            throw new ActivityWorkflowException('Choose their DSA scale, or no pay.');
         }
         if ($activity->status->requiresAmendment() && blank($amendmentReason)) {
             throw new ActivityWorkflowException('Give a reason for changing the team of a submitted or approved activity.');

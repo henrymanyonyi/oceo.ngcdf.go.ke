@@ -12,6 +12,7 @@ use App\Livewire\Concerns\EntersCostLines;
 use App\Livewire\Concerns\EntersExternalParticipants;
 use App\Livewire\Concerns\RunsActions;
 use App\Models\Activity;
+use App\Models\ActivityParticipant;
 use App\Models\CostCategory;
 use App\Models\Department;
 use App\Models\Designation;
@@ -223,7 +224,7 @@ class Team extends Component
         $this->validate([
             'groupLabel' => ['required', 'string', 'max:255'],
             'groupCount' => ['required', 'integer', 'min:1', 'max:500'],
-            'groupGrade' => ['required', new DsaGrade(EmploymentType::Attachee)],
+            'groupGrade' => $this->groupGrade === ActivityParticipant::NO_PAY ? ['required'] : ['required', new DsaGrade(EmploymentType::Attachee)],
             ...$this->roleRules(),
         ], [], ['groupLabel' => 'who they are', 'groupCount' => 'number', 'groupGrade' => 'DSA scale', 'roleOther' => 'role']);
 
@@ -233,7 +234,7 @@ class Team extends Component
             'job_grade' => $this->groupGrade,
             'role_other' => $this->roleOther,
         ], ParticipantRole::from($this->role), Auth::user()))) {
-            $this->done("{$this->groupCount} × {$this->groupLabel} added. DSA is worked out for each of them.");
+            $this->done("{$this->groupCount} × {$this->groupLabel} added. ".($this->groupGrade === ActivityParticipant::NO_PAY ? 'No pay, so no DSA.' : 'DSA is worked out for each of them.'));
         }
     }
 

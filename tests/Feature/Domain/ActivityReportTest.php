@@ -10,6 +10,7 @@ use App\Livewire\Memos\Show as MemoShow;
 use App\Models\Activity;
 use App\Models\CostCategory;
 use App\Models\Department;
+use App\Models\OutboundMessage;
 use App\Models\ReportReceipt;
 use App\Models\Staff;
 use App\Services\ActivityEditor;
@@ -18,6 +19,7 @@ use App\Services\BudgetPosition;
 use App\Support\FinancialYear;
 use App\Support\WorkingDays;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 
@@ -133,4 +135,14 @@ it('keeps the report to the department\'s own Head and to a completed activity',
 
     expect(fn () => $this->lifecycle->submitReport($this->memo->fresh(), ['outputs_achieved' => 'Not mine'], spentOnEveryLine($this->memo, '0'), null, $other))
         ->toThrow(AuthorizationException::class);
+});
+
+it('sends no SMS or email about an overdue report, which no menu lists (3 Dec 2026)', function () {
+    $this->travelTo($this->memo->end_date->copy()->addDay());
+    $this->artisan('activities:daily');
+    $this->travelTo(WorkingDays::add($this->memo->end_date, 9));
+    $this->artisan('activities:daily')->assertSuccessful();
+
+    expect(OutboundMessage::query()->where('kind', 'report_overdue')->count())->toBe(0)
+        ->and(DatabaseNotification::query()->where('data->kind', 'report_overdue')->count())->toBeGreaterThan(0);
 });

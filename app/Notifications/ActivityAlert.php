@@ -242,10 +242,13 @@ class ActivityAlert extends Notification
         return new self('commencement_due', "Confirm commencement: {$activity->title}", $activity->id, 'fa-person-walking-luggage');
     }
 
+    /**
+     * In the app only (3 Dec 2026): no menu counts an overdue report, so an SMS or email about one pointed at an
+     * empty queue. The Office of the CEO finds them in the report-compliance report and on the activity.
+     */
     public static function reportOverdue(Activity $activity): self
     {
-        return (new self('report_overdue', "Back-to-office report overdue: {$activity->title}", $activity->id, 'fa-file-circle-exclamation'))
-            ->needsAction($activity->reference, "Report overdue for {$activity->reference}", "The activity report for {$activity->reference} is overdue.", 'Please follow it up with the department.');
+        return new self('report_overdue', "Back-to-office report overdue: {$activity->title}", $activity->id, 'fa-file-circle-exclamation');
     }
 
     public static function linkSubmission(Activity $activity): self

@@ -11,7 +11,7 @@
 <div>
 @if ($embedded)
     {{-- The first two steps of the one-page memo builder (Memos\Compose). --}}
-    <form wire:submit="save" class="flex flex-col gap-8">
+    <form wire:submit="save" class="flex flex-col gap-8" x-data @input.debounce.3000ms="$wire.autosave()" @change.debounce.3000ms="$wire.autosave()" @visibilitychange.window="document.hidden && $wire.autosave()">
         <x-memo.step id="step-details" number="1" title="About the activity" line="What the activity is and why it is needed. This is the body of the memo; the fields marked * are needed." :done="$aboutDone">
             <x-ui.card title="The activity" icon="fa-clipboard-list" padded>
                 @include('livewire.activities.partials.form-about')
@@ -79,7 +79,7 @@
     </x-slot:actions>
 
     <x-memo.builder :steps="$pageSteps">
-        <form wire:submit="save" class="flex flex-col gap-10">
+        <form wire:submit="save" class="flex flex-col gap-10" x-data @input.debounce.3000ms="$wire.autosave()" @change.debounce.3000ms="$wire.autosave()" @visibilitychange.window="document.hidden && $wire.autosave()">
             <x-memo.step id="step-details" number="1" title="About the activity" line="What the activity is and why it is needed, as set out in the departmental memo." :done="$pageSteps[0]['done']">
                 <x-ui.card title="The activity" icon="fa-clipboard-list" padded>
                     @include('livewire.activities.partials.form-about')

@@ -128,10 +128,14 @@ class StaffList extends Component
         }
     }
 
-    /** Only the CEO and the System Administrator open the staff list (November 2026); checked here too, not only on the route. */
-    public function mount(): void
+    /**
+     * Only the CEO, the System Administrator and the Head of the department that keeps the staff register open the
+     * staff list (3 December 2026); checked here too, not only on the route.
+     */
+    public function mount(StaffRecords $records): void
     {
-        abort_unless(Auth::user()->can('staff.directory'), 403);
+        $user = Auth::user();
+        abort_unless($user->can('staff.directory') || $records->mayRegister($user), 403);
     }
 
     public function edit(?int $id = null): void
@@ -270,7 +274,7 @@ class StaffList extends Component
     /** Runs every check and reports what the import would do, without saving anything. */
     public function checkImport(StaffImporter $importer): void
     {
-        abort_unless(Auth::user()->canAny(['reference.manage', 'staff.add']), 403);
+        abort_unless(Auth::user()->can('staff.add') || app(StaffRecords::class)->mayRegister(Auth::user()), 403);
         $this->validate(['file' => ['required', 'file', 'mimes:xlsx,xls,csv,txt', 'max:'.config('activities.max_list_kb')]]);
 
         $result = $importer->import($this->file->getRealPath(), Auth::user(), dryRun: true);
@@ -283,7 +287,7 @@ class StaffList extends Component
 
     public function import(StaffImporter $importer): void
     {
-        abort_unless(Auth::user()->canAny(['reference.manage', 'staff.add']), 403);
+        abort_unless(Auth::user()->can('staff.add') || app(StaffRecords::class)->mayRegister(Auth::user()), 403);
         $this->validate(['file' => ['required', 'file', 'mimes:xlsx,xls,csv,txt', 'max:'.config('activities.max_list_kb')]]);
 
         $result = $importer->import($this->file->getRealPath(), Auth::user());
@@ -339,7 +343,7 @@ class StaffList extends Component
         ];
     }
 
-    public function render(): View
+    public function render(StaffRecords $records): View
     {
         $user = Auth::user();
         $visibility = app(StaffVisibility::class);
@@ -367,9 +371,9 @@ class StaffList extends Component
             'managerIds' => Department::query()->whereNotNull('manager_staff_id')->pluck('manager_staff_id')->map(fn ($id) => (int) $id)->all(),
             'columns' => StaffImporter::COLUMNS,
             'employmentTypes' => EmploymentType::cases(),
-            'records' => app(StaffRecords::class),
-            'manages' => Auth::user()->can('reference.manage'),
-            'canAdd' => Auth::user()->canAny(['reference.manage', 'staff.add']),
+            'records' => $records,
+            'manages' => Auth::user()->can('reference.manage') || $records->mayRegister(Auth::user()),
+            'canAdd' => $records->mayRegister(Auth::user()) || Auth::user()->can('staff.add'),
             'canReassign' => Auth::user()->can('staff.reassign'),
             ...$this->positionData(),
             'counts' => [

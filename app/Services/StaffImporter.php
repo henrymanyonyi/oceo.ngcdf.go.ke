@@ -56,7 +56,7 @@ class StaffImporter
      */
     public function import(string $path, ?User $user = null, bool $dryRun = false, bool $addOnly = false): array
     {
-        $office = ! $addOnly && ($user === null || $user->can('reference.manage'));
+        $office = ! $addOnly && ($user === null || $user->can('reference.manage') || app(StaffRecords::class)->mayRegister($user));
         if (! $office && ! $user->can('staff.add')) {
             throw new AuthorizationException('You are not permitted to import the staff list.');
         }

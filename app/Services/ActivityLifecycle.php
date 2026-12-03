@@ -18,6 +18,8 @@ use App\Models\ActivityReviewNote;
 use App\Models\ActivityStatusHistory;
 use App\Models\CeoDecision;
 use App\Models\ReportReceipt;
+use App\Models\Staff;
+use App\Models\SubmissionLink;
 use App\Models\User;
 use App\Notifications\ActivityAlert;
 use App\Support\DsaPeriod;
@@ -173,7 +175,7 @@ class ActivityLifecycle
      * An officer submits the memo they prepared through a Head of Department's delegated link to that
      * Head for review (App\Services\DelegatedMemos, which checks the link). Nothing blocking may be missing.
      */
-    public function submitToHod(Activity $activity, string $preparerName): void
+    public function submitToHod(Activity $activity, string $preparerName, ?Staff $signer = null): void
     {
         if (! in_array($activity->status, [ActivityStatus::Draft, ActivityStatus::ReturnedToPreparer], true) || ! $activity->isDelegated()) {
             throw new ActivityWorkflowException('This memo has already been submitted to the Head of Department.');
@@ -181,7 +183,14 @@ class ActivityLifecycle
         $this->assertReadyForReview($activity, byHead: false);
 
         $again = $activity->status === ActivityStatus::ReturnedToPreparer;
-        $this->move($activity, ActivityStatus::WithHod, ($again ? 'Corrected and resubmitted to the Head of Department by ' : 'Prepared and submitted to the Head of Department by ').$preparerName, null, $preparerName, ['status_reason' => null]);
+        DB::transaction(function () use ($activity, $preparerName, $again, $signer) {
+            // $signer: the officer signs the memo as its preparer in their own name (3 December 2026); the record is
+            // written in the same transaction, so a submission without it cannot happen.
+            $this->move($activity, ActivityStatus::WithHod, ($again ? 'Corrected and resubmitted to the Head of Department by ' : 'Prepared and submitted to the Head of Department by ').$preparerName.($signer ? ', signed by the officer' : ''), null, $preparerName, ['status_reason' => null, 'officer_signs' => $signer !== null]);
+            if ($signer) {
+                $this->signing->signAsStaff($activity, $signer);
+            }
+        });
         $this->alerts->toDepartment($activity, ActivityAlert::preparedForHod($activity, $again));
     }
 
@@ -437,6 +446,11 @@ class ActivityLifecycle
     /** CF-10: a Draft may be discarded; anything else is cancelled. A Head of Department may discard only their own department's draft. */
     public function discardDraft(Activity $activity, User $user): void
     {
+        // First of all, whoever asks: only a draft, never a memo that has been submitted or has moved on (3 December 2026).
+        if ($activity->status !== ActivityStatus::Draft) {
+            throw new ActivityWorkflowException('Only a draft can be discarded. Cancel the activity instead.');
+        }
+
         if (! $user->can('activities.manage')) {
             $this->authorize($user, 'memos.originate');
             $this->assertDepartmentMemo($activity, $user);
@@ -450,7 +464,13 @@ class ActivityLifecycle
             throw new ActivityWorkflowException('Only a draft can be discarded. Cancel the activity instead.');
         }
 
-        $activity->delete();
+        DB::transaction(function () use ($activity) {
+            // Checked again under the row lock: a memo submitted a moment ago is no longer a draft (3 December 2026).
+            $this->lockAt($activity, ActivityStatus::Draft);
+            // The officer's link to a discarded draft stops working, so it cannot start another memo.
+            SubmissionLink::query()->delegated()->where('activity_id', $activity->id)->whereNull('revoked_at')->update(['revoked_at' => now()]);
+            $activity->delete();
+        });
     }
 
     /**
