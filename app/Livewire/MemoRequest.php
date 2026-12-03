@@ -109,6 +109,11 @@ class MemoRequest extends Component
     /** Expected completion date: the days and nights are worked out from the two dates. */
     public string $end_date = '';
 
+    /** An international venue (3 December 2026): the country is typed; no Kenyan county or constituency. */
+    public bool $international = false;
+
+    public string $country = '';
+
     public string $county_id = '';
 
     public string $constituency_id = '';
@@ -344,12 +349,17 @@ class MemoRequest extends Component
             ...$this->aboutRules(),
             ...$this->dateRules(),
             // Every part of the location is required (10 November 2026); the region comes from the constituency.
-            'county_id' => ['required', 'exists:counties,id'],
-            'constituency_id' => ['required', Rule::exists('constituencies', 'id')->where('county_id', $this->county_id ?: 0)],
+            ...($this->international
+                ? ['country' => ['required', 'string', 'max:100', 'regex:/\S/']]
+                : [
+                    'county_id' => ['required', 'exists:counties,id'],
+                    'constituency_id' => ['required', Rule::exists('constituencies', 'id')->where('county_id', $this->county_id ?: 0)],
+                ]),
             'venue' => ['required', 'string', 'max:255', 'regex:/\S/'],
         ], [], [...$this->aboutAttributes(), 'end_date' => 'expected completion date']);
         $data['days'] = $this->dayCount();
         $data['category_other'] = $this->categoryRequiresDetail() ? trim((string) $data['category_other']) : null;
+        $data['country'] = $this->international ? trim($this->country) : null;
         $data['own_reference'] = $this->reference_mode === 'own';
         $data['source_reference'] = $data['own_reference'] ? trim((string) $data['source_reference']) : null;
         unset($data['reference_mode']);
@@ -592,6 +602,8 @@ class MemoRequest extends Component
             'activity_type_id' => (string) $memo->activity_type_id,
             'start_date' => $memo->start_date?->toDateString() ?? '',
             'end_date' => $memo->end_date?->toDateString() ?? '',
+            'international' => $location?->isInternational() ?? false,
+            'country' => (string) $location?->country,
             'county_id' => (string) $location?->county_id,
             'constituency_id' => (string) $location?->constituency_id,
             'venue' => (string) $location?->venue,

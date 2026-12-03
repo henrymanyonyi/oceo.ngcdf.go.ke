@@ -14,6 +14,11 @@ use Illuminate\Validation\Rule;
  */
 trait EntersLocations
 {
+    /** An international venue (3 December 2026): the country and venue are typed; no region, county or constituency. */
+    public bool $locInternational = false;
+
+    public string $locCountry = '';
+
     public function updatedLocCounty(string $value): void
     {
         $this->locConstituency = '';
@@ -33,6 +38,13 @@ trait EntersLocations
     /** @return array<string, list<mixed>> */
     protected function locationRules(): array
     {
+        if ($this->locInternational) {
+            return [
+                'locCountry' => ['required', 'string', 'max:100', 'regex:/\S/'],
+                'locVenue' => ['required', 'string', 'max:255', 'regex:/\S/'],
+            ];
+        }
+
         return [
             'locRegion' => ['required', 'exists:regions,id'],
             'locCounty' => ['required', 'exists:counties,id'],
@@ -50,16 +62,20 @@ trait EntersLocations
     /** @return array<string, string> */
     protected function locationAttributes(): array
     {
-        return ['locRegion' => 'region', 'locCounty' => 'county', 'locConstituency' => 'constituency', 'locVenue' => 'venue'];
+        return ['locRegion' => 'region', 'locCounty' => 'county', 'locConstituency' => 'constituency', 'locVenue' => 'venue', 'locCountry' => 'country'];
     }
 
     /**
      * The location as ActivityEditor::addLocation() takes it, the region from the constituency.
      *
-     * @return array{region_id: int, county_id: int, constituency_id: int, venue: string}
+     * @return array{region_id?: int, county_id?: int, constituency_id?: int, country?: string, venue: string}
      */
     protected function locationData(): array
     {
+        if ($this->locInternational) {
+            return ['country' => trim($this->locCountry), 'venue' => trim($this->locVenue)];
+        }
+
         $constituency = Constituency::query()->findOrFail((int) $this->locConstituency);
 
         return [

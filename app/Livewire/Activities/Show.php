@@ -305,7 +305,7 @@ class Show extends Component
             'findings', 'recommendations', 'reportFile', 'staffSearch', 'selectedStaff', 'conflictReasons', 'role', 'roleOther', ...self::EXTERNAL_FIELDS,
             'participantId', 'costId', 'costCategoryId', 'costParticipantId', 'costDescription', 'costTravelMode', 'overrideAmount',
             'costMethod', 'costUnitRate', 'costPeople', 'costDays', 'costAmount', 'costType', 'costQueue',
-            'locRegion', 'locCounty', 'locConstituency', 'locVenue', 'directiveBody', 'directiveDepartment', 'directiveDue', 'document',
+            'locRegion', 'locCounty', 'locConstituency', 'locVenue', 'locInternational', 'locCountry', 'directiveBody', 'directiveDepartment', 'directiveDue', 'document',
             'showRelease', 'releaseKind', 'releaseLastDay', 'releaseInitiatedBy', 'releaseReason', 'releaseDestination', 'releaseRevised', 'releaseRevisionReason',
             'releaseExtraCategory', 'releaseExtraAmount', 'releaseExtraDescription',
         ]);

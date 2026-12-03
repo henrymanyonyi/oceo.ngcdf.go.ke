@@ -109,6 +109,8 @@
                     @if (! $activity || $activity->locations()->doesntExist())
                         <x-ui.card :title="$office ? 'First location' : 'Venue and location'" icon="fa-location-dot" padded>
                             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <label class="flex items-center gap-2 text-[13px] text-slate-700 sm:col-span-2"><input type="checkbox" wire:model.live="international" class="rounded border-slate-300 text-emerald-600"> International venue (outside Kenya): type the country and venue</label>
+                                @if (! $international)
                                 <x-ui.field label="Region" for="region" error="region_id">
                                     <select id="region" wire:model.live="region_id" class="{{ $sel }}"><option value="">Any</option>@foreach ($regions as $r)<option value="{{ $r->id }}">{{ $r->name }}</option>@endforeach</select>
                                 </x-ui.field>
@@ -118,6 +120,9 @@
                                 <x-ui.field label="Constituency" for="const" error="constituency_id">
                                     <select id="const" wire:model.live="constituency_id" class="{{ $sel }}" @disabled($constituencies->isEmpty())><option value="">{{ $county_id ? 'Any' : 'Choose a county first' }}</option>@foreach ($constituencies as $c)<option value="{{ $c->id }}">{{ $c->name }}</option>@endforeach</select>
                                 </x-ui.field>
+                                @else
+                                <x-ui.field label="Country" for="country" error="country" required><input id="country" type="text" wire:model="country" maxlength="100" class="{{ Ui::CONTROL }}" placeholder="e.g. Rwanda"></x-ui.field>
+                                @endif
                                 <x-ui.field label="Venue" for="venue" error="venue">
                                     <input id="venue" type="text" wire:model="venue" class="{{ Ui::CONTROL }}" maxlength="255">
                                 </x-ui.field>

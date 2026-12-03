@@ -202,14 +202,18 @@ class ActivityEditor
         }
     }
 
-    /** @param  array{region_id?: ?int, county_id?: ?int, constituency_id?: ?int, venue?: ?string}  $data */
+    /** @param  array{region_id?: ?int, county_id?: ?int, constituency_id?: ?int, country?: ?string, venue?: ?string}  $data */
     public function addLocation(Activity $activity, array $data, User $user): ActivityLocation
     {
         $this->authorizeDetails($activity, $user);
         $this->assertEditable($activity);
 
-        if (blank($data['region_id'] ?? null) && blank($data['county_id'] ?? null) && blank($data['constituency_id'] ?? null) && blank($data['venue'] ?? null)) {
-            throw new ActivityWorkflowException('Choose a region, county, constituency or venue.');
+        if (blank($data['region_id'] ?? null) && blank($data['county_id'] ?? null) && blank($data['constituency_id'] ?? null) && blank($data['country'] ?? null) && blank($data['venue'] ?? null)) {
+            throw new ActivityWorkflowException('Choose a region, county, constituency or venue, or give the country.');
+        }
+        if (filled($data['country'] ?? null)) {
+            // An international venue: the country as typed, no Kenyan region, county or constituency.
+            $data = ['region_id' => null, 'county_id' => null, 'constituency_id' => null, 'country' => mb_substr(trim((string) $data['country']), 0, 100), 'venue' => $data['venue'] ?? null];
         }
 
         $location = $activity->locations()->create($data);

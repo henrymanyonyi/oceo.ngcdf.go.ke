@@ -990,9 +990,14 @@
     </x-ui.modal>
 
     <x-ui.modal show="showLocation" :open="$showLocation" size="slim" icon="fa-location-dot" title="Add a location">
+        <label class="flex items-center gap-2 text-[13px] text-slate-700 "><input type="checkbox" wire:model.live="locInternational" class="rounded border-slate-300 text-emerald-600"> International venue (outside Kenya): type the country and venue</label>
+        @if (! $locInternational)
         <x-ui.field label="Region" for="lc-r" error="locRegion" required><select id="lc-r" wire:model.live="locRegion" class="{{ $sel }}"><option value="">Choose…</option>@foreach ($regions as $r)<option value="{{ $r->id }}">{{ $r->name }}</option>@endforeach</select></x-ui.field>
         <x-ui.field label="County" for="lc-c" error="locCounty" required><select id="lc-c" wire:model.live="locCounty" class="{{ $sel }}"><option value="">Choose…</option>@foreach ($counties as $c)<option value="{{ $c->id }}">{{ $c->name }}</option>@endforeach</select></x-ui.field>
         <x-ui.field label="Constituency" for="lc-k" error="locConstituency" required><select id="lc-k" wire:model.live="locConstituency" class="{{ $sel }}" @disabled($constituencies->isEmpty())><option value="">{{ $locCounty ? 'Any' : 'Choose a county first' }}</option>@foreach ($constituencies as $c)<option value="{{ $c->id }}">{{ $c->name }}</option>@endforeach</select></x-ui.field>
+        @else
+        <x-ui.field label="Country" for="loc-country-es/show" error="locCountry" required><input id="loc-country-es/show" type="text" wire:model="locCountry" maxlength="100" class="{{ Ui::CONTROL }}" placeholder="e.g. Rwanda"></x-ui.field>
+        @endif
         <x-ui.field label="Venue" for="lc-v" error="locVenue" required><input id="lc-v" type="text" wire:model="locVenue" maxlength="255" class="{{ Ui::CONTROL }}"></x-ui.field>
         <x-slot:footer>
             <button type="button" wire:click="$set('showLocation', false)" class="{{ Ui::BTN_NEUTRAL }}">Cancel</button>

@@ -125,8 +125,13 @@
                                 </x-ui.card>
                                 <x-ui.card title="Venue and location" icon="fa-location-dot" padded>
                                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                        <label class="flex items-center gap-2 text-[13px] text-slate-700 sm:col-span-2"><input type="checkbox" wire:model.live="international" class="rounded border-slate-300 text-emerald-600"> International venue (outside Kenya): type the country and venue</label>
+                                        @if (! $international)
                                         <x-ui.field label="County" for="mr-co" error="county_id" required hint="Where the activity takes place."><select id="mr-co" wire:model.live="county_id" class="{{ $sel }}"><option value="">Choose…</option>@foreach ($counties as $c)<option value="{{ $c->id }}">{{ $c->name }}</option>@endforeach</select></x-ui.field>
                                         <x-ui.field label="Constituency" for="mr-k" error="constituency_id" required><select id="mr-k" wire:model="constituency_id" class="{{ $sel }}" @disabled($constituencies->isEmpty())><option value="">{{ $county_id ? 'Any' : 'County first' }}</option>@foreach ($constituencies as $c)<option value="{{ $c->id }}">{{ $c->name }}</option>@endforeach</select></x-ui.field>
+                                        @else
+                                        <x-ui.field label="Country" for="mr-country" error="country" required><input id="mr-country" type="text" wire:model="country" maxlength="100" class="{{ Ui::CONTROL }}" placeholder="e.g. Rwanda"></x-ui.field>
+                                        @endif
                                         <x-ui.field label="Venue" for="mr-v" error="venue" required class="sm:col-span-2"><input id="mr-v" type="text" wire:model="venue" maxlength="255" class="{{ Ui::CONTROL }}" placeholder="e.g. NGCDF Board headquarters"></x-ui.field>
                                     </div>
                                 </x-ui.card>

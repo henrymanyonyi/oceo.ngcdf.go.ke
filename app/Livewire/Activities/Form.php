@@ -118,6 +118,11 @@ class Form extends Component
     // First location and source document (create only).
     public string $region_id = '';
 
+    /** An international venue (3 December 2026): the country is typed and the Kenyan region, county and constituency are not used. */
+    public bool $international = false;
+
+    public string $country = '';
+
     public string $county_id = '';
 
     public string $constituency_id = '';
@@ -365,6 +370,7 @@ class Form extends Component
             }],
             'count_externals_in_per_head' => ['boolean'],
             'region_id' => ['nullable', 'exists:regions,id'],
+            'country' => $this->international ? ['required', 'string', 'max:100', 'regex:/\S/'] : ['nullable', 'string', 'max:100'],
             'county_id' => ['nullable', 'exists:counties,id'],
             'constituency_id' => ['nullable', 'exists:constituencies,id'],
             'venue' => ['nullable', 'string', 'max:255'],
@@ -437,6 +443,22 @@ class Form extends Component
         }
     }
 
+    /**
+     * The first location as ActivityEditor::addLocation() takes it: a typed country and venue for an international
+     * venue, otherwise the Kenyan region, county, constituency and venue.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function locationInput(array $data): array
+    {
+        if ($this->international) {
+            return ['country' => trim((string) $data['country']), 'venue' => $data['venue'] ?: null];
+        }
+
+        return collect($data)->only(['region_id', 'county_id', 'constituency_id', 'venue'])->map(fn ($v) => $v ?: null)->all();
+    }
+
     public function save(ActivityEditor $editor, DocumentStore $documents): void
     {
         $this->cleanRichText();
@@ -473,8 +495,8 @@ class Form extends Component
                 return DB::transaction(function () use ($editor, $details, $data, $user) {
                     $activity = $editor->update($this->activity, $details, $user);
 
-                    if ($activity->locations()->doesntExist() && ($data['county_id'] || $data['constituency_id'] || $data['region_id'] || $data['venue'])) {
-                        $editor->addLocation($activity, collect($data)->only(['region_id', 'county_id', 'constituency_id', 'venue'])->map(fn ($v) => $v ?: null)->all(), $user);
+                    if ($activity->locations()->doesntExist() && (($this->international && $data['country']) || $data['county_id'] || $data['constituency_id'] || $data['region_id'] || $data['venue'])) {
+                        $editor->addLocation($activity, $this->locationInput($data), $user);
                     }
 
                     return $activity;
@@ -484,8 +506,8 @@ class Form extends Component
             return DB::transaction(function () use ($editor, $documents, $details, $data, $user) {
                 $activity = $editor->create($details, $user);
 
-                if ($data['county_id'] || $data['constituency_id'] || $data['region_id'] || $data['venue']) {
-                    $editor->addLocation($activity, collect($data)->only(['region_id', 'county_id', 'constituency_id', 'venue'])->map(fn ($v) => $v ?: null)->all(), $user);
+                if (($this->international && $data['country']) || $data['county_id'] || $data['constituency_id'] || $data['region_id'] || $data['venue']) {
+                    $editor->addLocation($activity, $this->locationInput($data), $user);
                 }
 
                 if ($this->memo) {

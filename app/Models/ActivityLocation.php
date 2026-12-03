@@ -11,7 +11,7 @@ class ActivityLocation extends Model
 {
     use Auditable;
 
-    protected $fillable = ['activity_id', 'region_id', 'county_id', 'constituency_id', 'venue'];
+    protected $fillable = ['activity_id', 'region_id', 'county_id', 'constituency_id', 'country', 'venue'];
 
     /** @return BelongsTo<Activity, $this> */
     public function activity(): BelongsTo
@@ -37,9 +37,15 @@ class ActivityLocation extends Model
         return $this->belongsTo(Constituency::class);
     }
 
+    /** An international venue: a country typed in, no region, county or constituency. */
+    public function isInternational(): bool
+    {
+        return filled($this->country);
+    }
+
     public function label(): string
     {
-        return collect([$this->venue, $this->constituency?->name, $this->county?->name, $this->region?->name])
+        return collect([$this->venue, $this->constituency?->name, $this->county?->name, $this->region?->name, $this->country])
             ->filter()
             ->unique()
             ->implode(', ');
