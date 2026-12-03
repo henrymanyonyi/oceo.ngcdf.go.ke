@@ -19,6 +19,7 @@ use App\Support\Money;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Livewire\Attributes\Layout;
@@ -58,6 +59,9 @@ class Reference extends Component
     public ?int $mergeFrom = null;
 
     public string $mergeInto = '';
+
+    /** The usual basis of a new cost type. */
+    public string $newScope = 'activity';
 
     public bool $showMerge = false;
 
@@ -203,6 +207,32 @@ class Reference extends Component
     {
         $this->guard();
         CostCategory::query()->findOrFail($id)->update(['default_scope' => CostScope::from($scope)]);
+    }
+
+    /** A cost type the list does not have, such as Visa processing fees (4 Dec 2026): it reports under Other costs. */
+    public function addCost(): void
+    {
+        $this->guard();
+        $this->validate([
+            'newName' => ['required', 'string', 'max:255', 'unique:cost_categories,name'],
+            'newScope' => ['required', Rule::enum(CostScope::class)],
+        ], [], ['newName' => 'cost type', 'newScope' => 'scope']);
+
+        $base = Str::of($this->newName)->slug('_')->limit(24, '')->toString() ?: 'cost';
+        $code = $base;
+        for ($i = 2; CostCategory::query()->where('code', $code)->exists(); $i++) {
+            $code = $base.'_'.$i;
+        }
+
+        CostCategory::create([
+            'name' => trim($this->newName),
+            'code' => $code,
+            'default_scope' => CostScope::from($this->newScope),
+            'sort_order' => (int) CostCategory::query()->max('sort_order') + 1,
+        ]);
+
+        $this->reset(['newName']);
+        $this->toast('Cost type added.');
     }
 
     public function toggleCost(int $id): void
