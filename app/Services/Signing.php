@@ -294,8 +294,10 @@ class Signing
             'team' => $a->participants->map(fn ($p) => [
                 $p->staff_id, $p->external_name, $p->external_organisation, $p->group_label, $p->headcount, $p->job_grade,
                 $p->role?->value, $p->role_other, $date($p->start_date), $date($p->end_date), $p->days_planned, $p->rate_source, (string) $p->rate_amount, $p->rate_unit?->value,
+                // The foreign rate behind an international one, and an international venue's country: in the hash only where used, so earlier signatures stand.
+                ...($p->rate_source === 'international' ? [$p->rate_currency, (string) $p->rate_foreign_amount] : []),
             ])->sort()->values()->all(),
-            'places' => $a->locations->map(fn ($l) => [$l->region_id, $l->county_id, $l->constituency_id, $l->venue])->sort()->values()->all(),
+            'places' => $a->locations->map(fn ($l) => [$l->region_id, $l->county_id, $l->constituency_id, $l->venue, ...($l->country ? [$l->country] : [])])->sort()->values()->all(),
             'costs' => $a->costs->map(fn ($c) => [
                 $c->cost_category_id, $c->participant?->staff_id ?? $c->participant?->external_name, $c->description,
                 $c->calculation_method, (string) $c->quantity, (string) $c->unit_rate, (string) $c->estimated_amount,

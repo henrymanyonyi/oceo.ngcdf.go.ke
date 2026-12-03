@@ -18,6 +18,7 @@ use App\Models\CostCategory;
 use App\Models\DsaRate;
 use App\Models\Staff;
 use App\Models\User;
+use App\Support\Currency;
 use App\Support\DsaPeriod;
 use App\Support\Money;
 use App\Support\RichText;
@@ -238,11 +239,13 @@ class ActivityEditor
      * @param  array<int, string>  $conflictReasons  staff id => reason, required where a conflict exists
      * @return array{added: int, warnings: list<string>, returned: bool}
      */
-    public function addStaff(Activity $activity, array $staffIds, ParticipantRole $role, User $user, array $conflictReasons = [], ?string $amendmentReason = null, ?string $roleOther = null): array
+    public function addStaff(Activity $activity, array $staffIds, ParticipantRole $role, User $user, array $conflictReasons = [], ?string $amendmentReason = null, ?string $roleOther = null, ?array $international = null): array
     {
         $this->authorizeDetails($activity, $user);
         $this->assertEditable($activity);
         $roleAttributes = $this->roleAttributes($role, $roleOther);
+        // Paid at an international rate (4 December 2026) instead of the local DSA scale; checked before anything is saved.
+        $rateAttributes = $international ? $this->internationalRateAttributes($international) : [];
 
         $staff = Staff::query()->whereIn('id', $staffIds)->get()->keyBy('id');
         $existing = $activity->participants()->whereIn('staff_id', $staffIds)->pluck('staff_id')->all();
@@ -260,7 +263,7 @@ class ActivityEditor
         $warnings = [];
         $returned = false;
 
-        DB::transaction(function () use ($activity, $toAdd, $roleAttributes, $user, $conflictReasons, $needsAmendment, $amendmentReason, &$warnings, &$returned) {
+        DB::transaction(function () use ($activity, $toAdd, $roleAttributes, $rateAttributes, $user, $conflictReasons, $needsAmendment, $amendmentReason, &$warnings, &$returned) {
             // Checked under a lock, so two people placing the same officer at once are taken in turn.
             $this->checks->lockStaff($toAdd->keys()->all());
             $busy = $this->checks->unavailableStaff($activity->start_date, $activity->end_date, $activity->id);
@@ -278,6 +281,7 @@ class ActivityEditor
                     'status' => ParticipationStatus::Nominated,
                     'conflict_reason' => $conflictReasons[$person->id] ?? null,
                 ] + $roleAttributes);
+                $participant->fill($rateAttributes);
                 $participant->snapshotFrom($person)->save();
 
                 $flags = $this->checks->fieldDayFlags($person, $activity);
@@ -387,7 +391,7 @@ class ActivityEditor
         [$start, $end] = $this->ownDates($activity, $data['start_date'] ?? null, $data['end_date'] ?? null);
         $whole = $start->equalTo($activity->start_date) && $end->equalTo($activity->end_date);
 
-        $rate = ['rate_source' => null, 'rate_amount' => null, 'rate_unit' => null, 'job_grade' => null];
+        $rate = $this->localRateAttributes() + ['job_grade' => null];
         $source = (string) ($data['rate_source'] ?? '');
         if ($source === ActivityParticipant::RATE_DSA) {
             $grade = DsaRate::normaliseGrade((string) ($data['rate_grade'] ?? ''));
@@ -397,16 +401,18 @@ class ActivityEditor
             if (! DsaRate::lookup($grade, $start)) {
                 throw new ActivityWorkflowException("There is no DSA rate for scale {$grade} on ".$start->format('d M Y').'. Choose another scale or enter a custom rate.');
             }
-            $rate = ['rate_source' => ActivityParticipant::RATE_DSA, 'rate_amount' => null, 'rate_unit' => RateUnit::forDsaBasis((string) $this->settings->get('dsa_basis')), 'job_grade' => $grade];
+            $rate = ['rate_source' => ActivityParticipant::RATE_DSA, 'rate_unit' => RateUnit::forDsaBasis((string) $this->settings->get('dsa_basis')), 'job_grade' => $grade] + $rate;
         } elseif ($source === ActivityParticipant::RATE_CUSTOM) {
             $unit = RateUnit::tryFrom((string) ($data['rate_unit'] ?? ''));
             $cents = $this->positiveCents($data['rate_amount'] ?? null, 'Enter the rate amount, more than KES 0.');
             if (! $unit) {
                 throw new ActivityWorkflowException('Say whether the rate is paid per night, per day or once.');
             }
-            $rate = ['rate_source' => ActivityParticipant::RATE_CUSTOM, 'rate_amount' => Money::fromCents($cents), 'rate_unit' => $unit, 'job_grade' => null];
+            $rate = ['rate_source' => ActivityParticipant::RATE_CUSTOM, 'rate_amount' => Money::fromCents($cents), 'rate_unit' => $unit, 'job_grade' => null] + $rate;
+        } elseif ($source === ActivityParticipant::RATE_INTERNATIONAL) {
+            $rate = $this->internationalRateAttributes((array) ($data['international'] ?? [])) + ['job_grade' => null];
         } elseif ($source !== '') {
-            throw new ActivityWorkflowException('Choose a DSA scale rate, a custom rate, or no payment.');
+            throw new ActivityWorkflowException('Choose a DSA scale rate, a custom rate, an international rate, or no payment.');
         }
 
         return [
@@ -418,6 +424,93 @@ class ActivityEditor
             'end_date' => $whole ? null : $end,
             'days_planned' => $whole ? null : (int) $start->diffInDays($end) + 1,
         ] + $rate + $this->roleAttributes($role, $data['role_other'] ?? null);
+    }
+
+    /**
+     * The participant columns that mean "the local rate": no rate of their own (a named officer is then paid the DSA
+     * scale of their job grade, a group the scale chosen for it).
+     *
+     * @return array<string, null>
+     */
+    private function localRateAttributes(): array
+    {
+        return ['rate_source' => null, 'rate_amount' => null, 'rate_unit' => null, 'rate_currency' => null, 'rate_foreign_amount' => null, 'rate_exchange' => null];
+    }
+
+    /**
+     * An international rate (4 December 2026): what a participant is paid in a foreign currency, per night, per day or
+     * once, and what that comes to in Kenya shillings when converted, as typed by the user. The shillings amount is the
+     * figure every total uses; the exchange (shillings to one unit of the currency) is worked out from the two and kept
+     * to show how it was reached. Integer arithmetic only.
+     *
+     * @param  array<string, mixed>  $in  currency, foreign (amount in that currency), local (the same rate in KES), unit (night, day or once)
+     * @return array<string, mixed>
+     */
+    public function internationalRateAttributes(array $in): array
+    {
+        $currency = strtoupper(trim((string) ($in['currency'] ?? Currency::DEFAULT)));
+        if (! Currency::isKnown($currency)) {
+            throw new ActivityWorkflowException('Choose the currency the rate is agreed in.');
+        }
+        $unit = RateUnit::tryFrom((string) ($in['unit'] ?? ''));
+        if (! $unit) {
+            throw new ActivityWorkflowException('Say whether the international rate is paid per night, per day or once for the whole activity.');
+        }
+        $foreign = $this->positiveCents($in['foreign'] ?? null, "Enter the rate in {$currency}, more than 0.");
+        $local = $this->positiveCents($in['local'] ?? null, 'Enter what that rate converts to in Kenya shillings, more than KES 0.');
+
+        return [
+            'rate_source' => ActivityParticipant::RATE_INTERNATIONAL,
+            'rate_currency' => $currency,
+            'rate_foreign_amount' => Money::fromCents($foreign),
+            'rate_amount' => Money::fromCents($local),
+            'rate_exchange' => Currency::exchangeRate($foreign, $local),
+            'rate_unit' => $unit,
+        ];
+    }
+
+    /**
+     * Change how an officer or a group by number is paid: the local DSA scale (the participant's own, or the group's
+     * scale) or an international rate. After submission it is an amendment with a reason, like any change of team or cost.
+     *
+     * @param  array<string, mixed>|null  $international  null: back to the local rate
+     * @param  string|null  $groupGrade  a group going back to a local rate must say its scale
+     * @return bool whether the change sent the activity back to the CEO
+     */
+    public function setParticipantRate(ActivityParticipant $participant, ?array $international, User $user, ?string $amendmentReason = null, ?string $groupGrade = null): bool
+    {
+        $activity = $participant->loadMissing('activity')->activity;
+        $this->authorizeDetails($activity, $user);
+        $this->assertEditable($activity);
+
+        if ($participant->is_external) {
+            throw new ActivityWorkflowException('An external participant\'s rate is changed on their own details.');
+        }
+        if ($activity->status->isDelivered()) {
+            throw new ActivityWorkflowException('A rate is fixed once the activity is completed.');
+        }
+        if ($activity->status->requiresAmendment() && blank($amendmentReason)) {
+            throw new ActivityWorkflowException('Give a reason for changing the rate of a submitted or approved activity.');
+        }
+
+        $attributes = $international !== null ? $this->internationalRateAttributes($international) + ($participant->isGroup() ? ['job_grade' => null] : []) : $this->localRateAttributes();
+        if ($international === null && $participant->isGroup()) {
+            $grade = $groupGrade === ActivityParticipant::NO_PAY ? null : DsaRate::normaliseGrade((string) $groupGrade);
+            if ($grade === null && $groupGrade !== ActivityParticipant::NO_PAY) {
+                throw new ActivityWorkflowException('Choose the DSA scale of the group, or no pay.');
+            }
+            $attributes['job_grade'] = $grade;
+        }
+
+        return DB::transaction(function () use ($participant, $activity, $attributes, $user, $amendmentReason) {
+            $before = $activity->estimated_total;
+            $participant->update($attributes);
+            $this->dsa->recalculate($activity);
+
+            return $activity->status->requiresAmendment()
+                && $this->lifecycle->recordAmendment($activity, ActivityAmendment::KIND_PARTICIPANTS, "Changed the rate of {$participant->displayName()}", (string) $amendmentReason, $user,
+                    $this->lifecycle->costBeyondTolerance($activity), ['estimated_total' => $before], ['estimated_total' => $activity->estimated_total]);
+        });
     }
 
     /**
@@ -474,7 +567,7 @@ class ActivityEditor
      * the number and their DSA scale, or no pay (job_grade ActivityParticipant::NO_PAY: no DSA line at all). DSA is the scale's rate × nights × the number; there is no availability
      * or field-day check, as nobody is named.
      *
-     * @param  array{group_label: string, headcount: int|string, job_grade: string}  $data
+     * @param  array{group_label: string, headcount: int|string, job_grade?: string, international?: array<string, mixed>, role_other?: ?string}  $data  `international` (see internationalRateAttributes) replaces the scale
      */
     public function addGroup(Activity $activity, array $data, ParticipantRole $role, User $user, ?string $amendmentReason = null): ActivityParticipant
     {
@@ -485,28 +578,29 @@ class ActivityEditor
         $label = trim((string) $data['group_label']);
         $headcount = (int) $data['headcount'];
         $unpaid = ($data['job_grade'] ?? null) === ActivityParticipant::NO_PAY;
-        $grade = $unpaid ? null : DsaRate::normaliseGrade((string) $data['job_grade']);
+        $international = is_array($data['international'] ?? null) ? $this->internationalRateAttributes($data['international']) : null;
+        $grade = $unpaid || $international ? null : DsaRate::normaliseGrade((string) ($data['job_grade'] ?? ''));
         if ($label === '') {
             throw new ActivityWorkflowException('Say who they are, e.g. Fund Account Managers (FAMs).');
         }
         if ($headcount < 1 || $headcount > 500) {
             throw new ActivityWorkflowException('Give the number of officers, from 1 to 500.');
         }
-        if ($grade === null && ! $unpaid) {
+        if ($grade === null && ! $unpaid && ! $international) {
             throw new ActivityWorkflowException('Choose their DSA scale, or no pay.');
         }
         if ($activity->status->requiresAmendment() && blank($amendmentReason)) {
             throw new ActivityWorkflowException('Give a reason for changing the team of a submitted or approved activity.');
         }
 
-        return DB::transaction(function () use ($activity, $label, $headcount, $grade, $roleAttributes, $user, $amendmentReason) {
+        return DB::transaction(function () use ($activity, $label, $headcount, $grade, $international, $roleAttributes, $user, $amendmentReason) {
             $participant = $activity->participants()->create([
                 'is_external' => false,
                 'group_label' => mb_substr($label, 0, 255),
                 'headcount' => $headcount,
                 'job_grade' => $grade,
                 'status' => ParticipationStatus::Nominated,
-            ] + $roleAttributes);
+            ] + $roleAttributes + ($international ?? []));
             $this->dsa->recalculate($activity);
 
             if ($activity->status->requiresAmendment()) {

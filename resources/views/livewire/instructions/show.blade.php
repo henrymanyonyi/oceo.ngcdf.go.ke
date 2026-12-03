@@ -60,7 +60,7 @@
                     <tr wire:key="p-{{ $p->id }}">
                         <td class="{{ Ui::TD }} text-slate-700">{{ $p->displayName() }}@if ($p->is_external)<span class="text-[11px] text-slate-400"> · {{ $p->external_organisation ?: 'External' }}</span>@endif</td>
                         <td class="{{ Ui::TD }} font-numeric">{{ $p->is_external ? '' : ($p->staff?->staff_number ?: '—') }}</td>
-                        <td class="{{ Ui::TD }} font-numeric">{{ $p->is_external ? '' : ($p->job_grade ?? $p->staff?->job_grade ?? '—') }}</td>
+                        <td class="{{ Ui::TD }} font-numeric">{{ $p->is_external ? '' : ($p->isInternationalRate() ? 'Intl' : ($p->job_grade ?? $p->staff?->job_grade ?? '—')) }}</td>
                         <td class="{{ Ui::TD }}">{{ $p->role?->label() }}</td>
                         <td class="{{ Ui::TD }} font-numeric">{{ Ui::dateRange($p->start_date ?? $a->start_date, $p->end_date ?? $a->end_date) }}</td>
                     </tr>

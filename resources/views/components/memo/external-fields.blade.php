@@ -42,8 +42,8 @@
 
     <fieldset class="rounded-lg border border-slate-200 p-3 space-y-3">
         <legend class="{{ Ui::MICRO }} px-1">Payment</legend>
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            @foreach (['' => ['No payment', 'Not paid by the Board'], 'dsa' => ['DSA scale rate', 'The standard rate of a scale, '.strtolower($dsaUnit->label())], 'custom' => ['Custom rate', 'An amount you enter']] as $value => [$title, $line])
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            @foreach (['' => ['No payment', 'Not paid by the Board'], 'dsa' => ['DSA scale rate', 'The standard rate of a scale, '.strtolower($dsaUnit->label())], 'custom' => ['Custom rate (local)', 'An amount in Kenya shillings'], 'international' => ['International rate', 'Agreed in a foreign currency, with its shillings equivalent']] as $value => [$title, $line])
                 <label class="flex items-start gap-2 rounded-lg border px-3 py-2 cursor-pointer" :class="source === '{{ $value }}' ? 'border-emerald-300 bg-emerald-50/60' : 'border-slate-200 hover:bg-slate-50'">
                     <input type="radio" value="{{ $value }}" x-model="source" class="mt-0.5 border-slate-300 text-emerald-600 focus:ring-emerald-500">
                     <span><span class="block text-[13px] font-semibold text-slate-700">{{ $title }}</span><span class="block text-[11px] text-slate-500">{{ $line }}</span></span>
@@ -58,6 +58,9 @@
         <div x-show="source === 'custom'" x-cloak class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <x-ui.field label="Rate (KES)" for="ex-a" error="externalRateAmount" required><input id="ex-a" type="text" inputmode="decimal" wire:model="externalRateAmount" class="{{ Ui::CONTROL }} font-numeric" placeholder="e.g. 5,000.00"></x-ui.field>
             <x-ui.field label="Paid" for="ex-u" error="externalRateUnit" required><select id="ex-u" wire:model="externalRateUnit" class="{{ $sel }}">@foreach ($rateUnits as $u)<option value="{{ $u->value }}">{{ $u->label() }}</option>@endforeach</select></x-ui.field>
+        </div>
+        <div x-show="source === 'international'" x-cloak>
+            <x-memo.international-fields unit-model="externalRateUnit" id="ex-intl" />
         </div>
         <p x-show="source !== ''" x-cloak class="text-[11px] text-slate-500">The payment is worked out for you (rate × nights or days) and added to the planned costs as one line, so do not add it again as a cost line.</p>
     </fieldset>

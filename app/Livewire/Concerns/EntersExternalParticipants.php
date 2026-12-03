@@ -17,6 +17,8 @@ use App\Rules\DsaGrade;
  */
 trait EntersExternalParticipants
 {
+    use EntersInternationalRates;
+
     /** The role in words, when Other (specify) is chosen. */
     public string $roleOther = '';
 
@@ -35,7 +37,7 @@ trait EntersExternalParticipants
 
     public string $externalEnd = '';
 
-    /** '' no payment, 'dsa' a DSA scale's rate, 'custom' an amount typed in. */
+    /** '' no payment, 'dsa' a DSA scale's rate, 'custom' an amount typed in, 'international' a rate in a foreign currency and its shillings equivalent. */
     public string $externalRateSource = '';
 
     public string $externalRateGrade = '';
@@ -45,10 +47,10 @@ trait EntersExternalParticipants
     public string $externalRateUnit = 'night';
 
     protected const EXTERNAL_FIELDS = ['externalId', 'externalName', 'externalOrganisation', 'externalDesignation', 'externalCategory', 'externalStart', 'externalEnd',
-        'externalRateSource', 'externalRateGrade', 'externalRateAmount', 'externalRateUnit'];
+        'externalRateSource', 'externalRateGrade', 'externalRateAmount', 'externalRateUnit', ...self::INTL_FIELDS];
 
     protected const EXTERNAL_ATTRIBUTES = ['externalName' => 'name', 'externalOrganisation' => 'organisation', 'externalDesignation' => 'designation', 'externalStart' => 'start date',
-        'externalEnd' => 'completion date', 'externalRateGrade' => 'DSA scale', 'externalRateAmount' => 'rate', 'externalRateUnit' => 'rate unit', 'roleOther' => 'role'];
+        'externalEnd' => 'completion date', 'externalRateGrade' => 'DSA scale', 'externalRateAmount' => 'rate', 'externalRateUnit' => 'rate unit', 'roleOther' => 'role', ...self::INTL_ATTRIBUTES];
 
     protected function roleRule(): string
     {
@@ -77,6 +79,12 @@ trait EntersExternalParticipants
         $this->externalRateGrade = $p->rate_source === ActivityParticipant::RATE_DSA ? (string) $p->job_grade : '';
         $this->externalRateAmount = $p->rate_amount !== null ? (string) $p->rate_amount : '';
         $this->externalRateUnit = $p->rate_unit?->value ?? 'night';
+        if ($p->rate_source === ActivityParticipant::RATE_INTERNATIONAL) {
+            $this->intlCurrency = (string) $p->rate_currency;
+            $this->intlForeign = (string) $p->rate_foreign_amount;
+            $this->intlLocal = (string) $p->rate_amount;
+            $this->externalRateAmount = '';
+        }
         $this->role = $p->role->value;
         $this->roleOther = (string) $p->role_other;
     }
@@ -92,10 +100,11 @@ trait EntersExternalParticipants
             // Blank: the whole activity.
             'externalStart' => ['nullable', 'date', 'after_or_equal:'.$this->activity->start_date->toDateString(), 'before_or_equal:'.$this->activity->end_date->toDateString()],
             'externalEnd' => ['nullable', 'date', 'after_or_equal:'.($this->externalStart ?: $this->activity->start_date->toDateString()), 'before_or_equal:'.$this->activity->end_date->toDateString()],
-            'externalRateSource' => ['nullable', 'in:'.ActivityParticipant::RATE_DSA.','.ActivityParticipant::RATE_CUSTOM],
+            'externalRateSource' => ['nullable', 'in:'.ActivityParticipant::RATE_DSA.','.ActivityParticipant::RATE_CUSTOM.','.ActivityParticipant::RATE_INTERNATIONAL],
             'externalRateGrade' => $this->externalRateSource === ActivityParticipant::RATE_DSA ? ['required', new DsaGrade(EmploymentType::Attachee)] : ['nullable'],
             'externalRateAmount' => $this->externalRateSource === ActivityParticipant::RATE_CUSTOM ? ['required', 'regex:/^\d{1,3}(,?\d{3})*(\.\d{1,2})?$/', 'not_regex:/^[0,.]+$/'] : ['nullable'],
-            'externalRateUnit' => $this->externalRateSource === ActivityParticipant::RATE_CUSTOM ? ['required', 'in:'.implode(',', array_column(RateUnit::cases(), 'value'))] : ['nullable'],
+            'externalRateUnit' => in_array($this->externalRateSource, [ActivityParticipant::RATE_CUSTOM, ActivityParticipant::RATE_INTERNATIONAL], true) ? ['required', 'in:'.implode(',', array_column(RateUnit::cases(), 'value'))] : ['nullable'],
+            ...$this->internationalRules($this->externalRateSource === ActivityParticipant::RATE_INTERNATIONAL, withUnit: false),
             ...$this->roleRules(),
         ];
     }
@@ -110,6 +119,7 @@ trait EntersExternalParticipants
             'externalEnd.before_or_equal' => 'The completion date must be within the activity.',
             'externalRateAmount.regex' => 'Enter an amount such as 5,000.00.',
             'externalRateAmount.not_regex' => 'Enter the rate, more than KES 0.',
+            ...$this->internationalMessages(),
         ];
     }
 
@@ -127,6 +137,7 @@ trait EntersExternalParticipants
             'rate_grade' => $this->externalRateGrade,
             'rate_amount' => $this->externalRateAmount,
             'rate_unit' => $this->externalRateUnit,
+            'international' => $this->externalRateSource === ActivityParticipant::RATE_INTERNATIONAL ? $this->internationalInput($this->externalRateUnit) : null,
             'role_other' => $this->roleOther,
         ];
     }

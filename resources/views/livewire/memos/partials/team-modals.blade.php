@@ -8,6 +8,7 @@
             </div>
         </div>
         <x-memo.role-select id="add-role" class="sm:grid sm:grid-cols-2 sm:gap-3 sm:space-y-0" />
+        <x-memo.rate-scope :scope="$rateScope" id="add-intl" local="Each officer is paid the DSA rate of their job grade (as now)." />
         @error('selectedStaff')<p class="text-xs text-red-600" role="alert">{{ $message }}</p>@enderror
         @php
             $selectable = $candidates->reject(fn ($st) => isset($unavailable[$st->id]))->pluck('id');
@@ -78,10 +79,10 @@
     {{-- A group by number, without names --}}
     <x-ui.modal show="showGroup" :open="$showGroup" size="slim" icon="fa-people-group" title="Add a group by number" subtitle="Officers who take part without being named, for example 10 Fund Account Managers. DSA is their scale's rate for each of them.">
         <x-ui.field label="Who they are" for="gr-l" error="groupLabel" required><input id="gr-l" type="text" wire:model="groupLabel" maxlength="255" class="{{ Ui::CONTROL }}" placeholder="e.g. Fund Account Managers (FAMs)"></x-ui.field>
-        <div class="grid grid-cols-2 gap-3">
-            <x-ui.field label="Number" for="gr-n" error="groupCount" required><input id="gr-n" type="number" min="1" max="500" wire:model="groupCount" class="{{ Ui::CONTROL }} font-numeric" placeholder="10"></x-ui.field>
+        <x-ui.field label="Number" for="gr-n" error="groupCount" required class="sm:w-40"><input id="gr-n" type="number" min="1" max="500" wire:model="groupCount" class="{{ Ui::CONTROL }} font-numeric" placeholder="10"></x-ui.field>
+        <x-memo.rate-scope :scope="$rateScope" id="gr-intl" local="The DSA scale of the group, or no pay.">
             <x-ui.field label="DSA scale" for="gr-g" error="groupGrade" required hint="Choose No pay for a group that takes part without DSA."><select id="gr-g" wire:model="groupGrade" class="{{ $sel }}"><option value="">Choose…</option><option value="NONE">No pay (no DSA)</option>@foreach ($grades as $g)<option value="{{ $g }}">{{ $g === 'INTERN' ? 'INTERN (attachees)' : 'Scale '.$g }}</option>@endforeach</select></x-ui.field>
-        </div>
+        </x-memo.rate-scope>
         <x-memo.role-select id="gr-r" />
         <p class="text-[12px] text-slate-500">Nobody is named, so availability and field days are not checked for them.</p>
         <x-slot:footer>
@@ -96,6 +97,20 @@
         <x-slot:footer>
             <button type="button" wire:click="$set('showExternal', false)" class="{{ Ui::BTN_NEUTRAL }}">Cancel</button>
             <button type="button" wire:click="addExternal" wire:loading.attr="disabled" wire:target="addExternal" class="{{ Ui::BTN_PRIMARY }}"><i class="fa-solid fa-floppy-disk text-xs"></i>{{ $externalId ? 'Save' : 'Add' }}</button>
+        </x-slot:footer>
+    </x-ui.modal>
+
+    {{-- How an officer or a group is paid: the local DSA scale, or an international rate --}}
+    @php $rating = $rateId ? $a->participants->firstWhere('id', $rateId) : null; @endphp
+    <x-ui.modal show="showRate" :open="$showRate" size="medium" icon="fa-coins" :title="'Rate for '.($rating?->displayName() ?? '')" subtitle="Local is the DSA scale, as always. International is a rate agreed in a foreign currency with what it converts to in shillings; the payment is worked out again.">
+        <x-memo.rate-scope :scope="$rateScope" id="rate-intl" :local="$rating?->isGroup() ? 'The DSA scale of the group, or no pay.' : 'The DSA rate of their job grade (as now).'">
+            @if ($rating?->isGroup())
+                <x-ui.field label="DSA scale" for="rate-g" error="groupGrade" required><select id="rate-g" wire:model="groupGrade" class="{{ $sel }}"><option value="">Choose…</option><option value="NONE">No pay (no DSA)</option>@foreach ($grades as $g)<option value="{{ $g }}">{{ $g === 'INTERN' ? 'INTERN (attachees)' : 'Scale '.$g }}</option>@endforeach</select></x-ui.field>
+            @endif
+        </x-memo.rate-scope>
+        <x-slot:footer>
+            <button type="button" wire:click="$set('showRate', false)" class="{{ Ui::BTN_NEUTRAL }}">Cancel</button>
+            <button type="button" wire:click="saveRate" wire:loading.attr="disabled" wire:target="saveRate" class="{{ Ui::BTN_PRIMARY }}"><i class="fa-solid fa-floppy-disk text-xs"></i>Save rate</button>
         </x-slot:footer>
     </x-ui.modal>
 

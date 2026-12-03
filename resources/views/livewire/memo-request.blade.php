@@ -166,7 +166,7 @@
                                     @foreach ($memo->participants as $p)
                                         <li class="px-5 py-3 flex items-center gap-3 text-[13px]" wire:key="mp-{{ $p->id }}">
                                             <span class="w-8 h-8 rounded-full bg-emerald-50 text-emerald-700 flex items-center justify-center text-[11px] font-bold shrink-0">{{ Str::of($p->displayName())->explode(' ')->take(2)->map(fn ($w) => Str::substr($w, 0, 1))->implode('') }}</span>
-                                            <span class="flex-1 min-w-0"><span class="block font-semibold text-slate-700">{{ $p->displayName() }}</span><span class="block text-[11px] text-slate-400">{{ $p->roleLabel() }}{{ $p->is_external ? ' · External'.($p->external_organisation ? ' · '.$p->external_organisation : '') : ($p->isGroup() ? ' · Group of '.$p->headcount.($p->isUnpaidGroup() ? ', no pay' : ', scale '.$p->job_grade) : ($p->staff?->department ? ' · '.$p->staff->department->name : '')) }}</span></span>
+                                            <span class="flex-1 min-w-0"><span class="block font-semibold text-slate-700">{{ $p->displayName() }}</span><span class="block text-[11px] text-slate-400">{{ $p->roleLabel() }}{{ $p->is_external ? ' · External'.($p->external_organisation ? ' · '.$p->external_organisation : '') : ($p->isGroup() ? ' · Group of '.$p->headcount.($p->isInternationalRate() ? ', international rate' : ($p->isUnpaidGroup() ? ', no pay' : ', scale '.$p->job_grade)) : ($p->staff?->department ? ' · '.$p->staff->department->name : '')) }}</span></span>
                                             <button type="button" wire:click="removeParticipant({{ $p->id }})" class="{{ Ui::BTN_ICON_DANGER }}" aria-label="Remove {{ $p->displayName() }}"><i class="fa-solid fa-xmark text-xs"></i></button>
                                         </li>
                                     @endforeach
@@ -187,6 +187,7 @@
                                 </div>
                                 @error('picked')<p class="text-xs text-red-600 mt-1" role="alert">{{ $message }}</p>@enderror
                                 @error('roleOther')<p class="text-xs text-red-600 mt-1" role="alert">{{ $message }}</p>@enderror
+                                <x-memo.rate-scope :scope="$rateScope" id="add-intl" class="mt-3" local="Each officer is paid the DSA rate of their job grade (as now)." />
                                 @if ($matches->isNotEmpty())
                                     <ul class="mt-2 max-h-56 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100 bg-white">
                                         @foreach ($matches as $s)
@@ -318,10 +319,10 @@
     @if ($memo)
         <x-ui.modal show="showGroup" :open="$showGroup" size="slim" icon="fa-people-group" title="Add a group by number" subtitle="Officers who take part without being named, for example 10 Fund Account Managers. DSA is their scale's rate for each of them.">
             <x-ui.field label="Who they are" for="gr-l" error="groupLabel" required><input id="gr-l" type="text" wire:model="groupLabel" maxlength="255" class="{{ Ui::CONTROL }}" placeholder="e.g. Fund Account Managers (FAMs)"></x-ui.field>
-            <div class="grid grid-cols-2 gap-3">
-                <x-ui.field label="Number" for="gr-n" error="groupCount" required><input id="gr-n" type="number" min="1" max="500" wire:model="groupCount" class="{{ Ui::CONTROL }} font-numeric" placeholder="10"></x-ui.field>
+            <x-ui.field label="Number" for="gr-n" error="groupCount" required class="sm:w-40"><input id="gr-n" type="number" min="1" max="500" wire:model="groupCount" class="{{ Ui::CONTROL }} font-numeric" placeholder="10"></x-ui.field>
+            <x-memo.rate-scope :scope="$rateScope" id="gr-intl" local="The DSA scale of the group, or no pay.">
                 <x-ui.field label="DSA scale" for="gr-g" error="groupGrade" required hint="Choose No pay for a group that takes part without DSA."><select id="gr-g" wire:model="groupGrade" class="{{ $sel }}"><option value="">Choose…</option><option value="NONE">No pay (no DSA)</option>@foreach ($grades as $g)<option value="{{ $g }}">{{ $g === 'INTERN' ? 'INTERN (attachees)' : 'Scale '.$g }}</option>@endforeach</select></x-ui.field>
-            </div>
+            </x-memo.rate-scope>
             <x-memo.role-select id="gr-r" />
             <p class="text-[12px] text-slate-500">Nobody is named, so availability and field days are not checked for them.</p>
             <x-slot:footer>
