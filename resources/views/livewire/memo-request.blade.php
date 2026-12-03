@@ -66,7 +66,7 @@
                     @endif
                 </x-slot:rail>
 
-                <form wire:submit="save" class="flex flex-col gap-10" x-data @input.debounce.3000ms="$wire.autosave()" @change.debounce.3000ms="$wire.autosave()" @visibilitychange.window="document.hidden && $wire.autosave()">
+                <form wire:submit="save" class="flex flex-col gap-10" x-data @input.debounce.1500ms="$wire.autosave()" @change.debounce.1500ms="$wire.autosave()" @visibilitychange.window="document.hidden && $wire.autosave()">
                     <x-memo.step id="step-details" number="1" title="About the activity" line="What the activity is and why it is needed. This is the body of the memo; the fields marked * are needed." :done="$aboutDone">
                         <x-ui.card title="The activity" icon="fa-clipboard-list" padded>
                             @include('livewire.activities.partials.form-about')

@@ -382,7 +382,7 @@ class Form extends Component
     /** @return array<string, string> */
     protected function validationAttributes(): array
     {
-        return ['purpose' => 'purpose', 'source_reference' => 'memo reference', 'issued_on' => 'date issued', 'organising_department_id' => 'requesting department', 'activity_category_id' => 'category', 'category_other' => 'category (other)', 'end_date' => 'expected completion date', 'start_date' => 'planned start date', 'memo' => 'source document', 'justification' => 'introduction and justification', 'risks' => 'key risks', 'memo_sections.*.heading' => 'section heading', 'memo_sections.*.body' => 'section text', 'expected_outputs' => 'expected outcomes and deliverables', 'activity_type_id' => 'activity type', 'notes' => 'notes', 'approval_request' => 'request for approval', 'responsible_hod_id' => 'Head of Department', 'responsible_hod_name' => 'Head of Department'];
+        return ['purpose' => 'purpose', 'source_reference' => 'memo reference', 'issued_on' => 'date issued', 'organising_department_id' => 'requesting department', 'title' => 'subject', 'activity_category_id' => 'category', 'category_other' => 'category (other)', 'end_date' => 'expected completion date', 'start_date' => 'planned start date', 'memo' => 'source document', 'justification' => 'introduction and justification', 'risks' => 'key risks', 'memo_sections.*.heading' => 'section heading', 'memo_sections.*.body' => 'section text', 'expected_outputs' => 'expected outcomes and deliverables', 'activity_type_id' => 'activity type', 'notes' => 'notes', 'approval_request' => 'request for approval', 'responsible_hod_id' => 'Head of Department', 'responsible_hod_name' => 'Head of Department'];
     }
 
     public function autosave(ActivityEditor $editor): void
@@ -415,6 +415,13 @@ class Form extends Component
             }
 
             // The first autosave makes the draft, once what a draft needs is valid (title, category, department, dates).
+            // Dates not chosen yet (step 2) default to today so that step 1 is kept from the first keystrokes; they are changed in step 2.
+            if ($this->embedded && $this->start_date === '') {
+                $this->start_date = today()->toDateString();
+            }
+            if ($this->embedded && ($this->end_date === '' || $this->end_date < $this->start_date)) {
+                $this->end_date = $this->start_date;
+            }
             $needed = ['title', 'activity_category_id', 'category_other', 'organising_department_id', 'start_date', 'end_date', 'issued_on', 'source_reference', 'source_received_on', 'budget_line_id'];
             $values = collect($needed)->mapWithKeys(fn ($k) => [$k => $this->{$k} ?? null])->all();
             if (! $this->embedded || ! isset($attributes['title']) || ! isset($attributes['activity_category_id']) || Validator::make($values, Arr::only($rules, $needed))->fails()) {

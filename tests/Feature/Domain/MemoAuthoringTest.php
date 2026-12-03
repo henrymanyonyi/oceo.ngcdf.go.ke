@@ -285,12 +285,11 @@ it('makes the draft itself once what a draft needs is filled in, and keeps the a
     $page = Livewire::actingAs($hod)->test(Form::class, ['embedded' => true])
         ->set('title', $about['title'])->set('activity_category_id', $about['activity_category_id'])
         ->call('autosave');
-    expect(Activity::query()->count())->toBe(0); // no dates yet: nothing to make
+    // No dates yet: the draft is still made (dates default to today until step 2), so step 1 survives a reload.
+    expect(Activity::sole())->title->toBe($about['title'])->status->toBe(ActivityStatus::Draft);
 
-    $page->set('start_date', today()->addDays(10)->toDateString())->set('end_date', today()->addDays(11)->toDateString())->set('purpose', 'Half a sentence')
-        ->call('autosave')->assertHasNoErrors()->assertDispatched('memo-saved');
-
-    expect(Activity::sole())->title->toBe($about['title'])->purpose->toBe('Half a sentence')->status->toBe(ActivityStatus::Draft);
+    $page->set('purpose', 'Half a sentence')->call('autosave')->assertHasNoErrors();
+    expect(Activity::sole()->purpose)->toBe('Half a sentence');
 
     // A second autosave changes the same draft, never a second one.
     $page->set('purpose', 'The whole sentence')->call('autosave');
