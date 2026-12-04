@@ -23,6 +23,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 
 /**
  * One field activity (FRD 11, "Activity"). Status changes go through
@@ -385,6 +386,49 @@ class Activity extends Model
     }
 
     /** @return HasMany<ActivityReviewNote, $this> */
+    /**
+     * The status change that last sent the memo back (to the Head, the preparer or by the CEO), or null if it never was.
+     * Needs statusHistory.
+     */
+    public function lastReturn(): ?ActivityStatusHistory
+    {
+        return $this->statusHistory
+            ->filter(fn (ActivityStatusHistory $h) => in_array($h->to_status, [ActivityStatus::Returned, ActivityStatus::ReturnedToHod, ActivityStatus::ReturnedToPreparer], true))
+            ->last();
+    }
+
+    /**
+     * Review notes written since the memo was last returned, newest first (4 Dec 2026). A recommendation given before
+     * a return belongs to the version that was returned, so it is never shown as the current one. Needs reviewNotes and statusHistory.
+     *
+     * @return Collection<int, ActivityReviewNote>
+     */
+    public function currentReviewNotes(): Collection
+    {
+        $return = $this->lastReturn();
+
+        return $return ? $this->reviewNotes->filter(fn (ActivityReviewNote $n) => $n->created_at->gt($return->created_at))->values() : $this->reviewNotes->values();
+    }
+
+    /**
+     * Other live memos of the same department for the same activity: the same title on the same dates (4 Dec 2026).
+     * A Head who starts a second memo instead of correcting the first leaves two in the system, one of which can sit
+     * with the CEO while the other is returned.
+     *
+     * @return Collection<int, Activity>
+     */
+    public function possibleDuplicates(): Collection
+    {
+        return static::query()
+            ->where('id', '!=', $this->id)
+            ->where('organising_department_id', $this->organising_department_id)
+            ->whereDate('start_date', $this->start_date)
+            ->whereDate('end_date', $this->end_date)
+            ->whereRaw('LOWER(TRIM(title)) = ?', [mb_strtolower(trim((string) $this->title))])
+            ->whereNotIn('status', [ActivityStatus::Cancelled, ActivityStatus::Declined])
+            ->get();
+    }
+
     public function reviewNotes(): HasMany
     {
         return $this->hasMany(ActivityReviewNote::class)->latest('id');

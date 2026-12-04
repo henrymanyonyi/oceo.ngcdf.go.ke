@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Auth;
 
 /**
  * The "confirm it is you" part of the Submit, Forward and Approve popups (App\Services\Signing): the
- * officer asks for a code, then types their password and the code with the action itself. Checked here
+ * officer asks for a code, then types it with the action itself (no password since 4 Dec 2026, except to add a mobile number). Checked here
  * for a clear message, and again by ActivityLifecycle, which refuses the step without a confirmation,
  * whatever calls it. View: resources/views/components/memo/signing-confirm.blade.php.
  */
@@ -66,7 +66,7 @@ trait ConfirmsSigning
 
     /**
      * Whether the step may go ahead: nothing to sign, step-up off, or the officer's signature exists (or is
-     * drawn now) and their password and code are right. A signature drawn here is saved only after that.
+     * drawn now) and their code is right. A signature drawn here is saved only after that.
      */
     protected function passesSigning(Activity $activity, ?SigningAction $action): bool
     {
@@ -79,9 +79,9 @@ trait ConfirmsSigning
         $drawsNow = $registry->activeFor($user) === null;
 
         $this->validate(
-            ['signPassword' => ['required', 'string'], 'signCode' => ['required', 'digits:6']] + ($drawsNow ? ['signDrawing' => ['required', 'string']] : []),
+            ['signCode' => ['required', 'digits:6']] + ($drawsNow ? ['signDrawing' => ['required', 'string']] : []),
             ['signDrawing.required' => 'You have no signature yet. Draw it on the pad first.'],
-            ['signPassword' => 'password', 'signCode' => 'code'],
+            ['signCode' => 'code'],
         );
 
         if ($drawsNow) {
@@ -95,16 +95,15 @@ trait ConfirmsSigning
         }
 
         try {
-            $signing->confirm($user, $activity, $action, $this->signPassword, $this->signCode);
+            $signing->confirm($user, $activity, $action, $this->signCode);
         } catch (ActivityWorkflowException $e) {
-            $this->addError(str_contains($e->getMessage(), 'password') ? 'signPassword' : 'signCode', $e->getMessage());
-            $this->signPassword = '';
+            $this->addError('signCode', $e->getMessage());
 
             return false;
         }
 
         if ($drawsNow) {
-            $registry->save($user, $this->signDrawing, 'Drawn by the officer while signing '.$activity->reference.', confirmed with their password and signing code');
+            $registry->save($user, $this->signDrawing, 'Drawn by the officer while signing '.$activity->reference.', confirmed with their signing code');
         }
 
         $this->resetSigning();

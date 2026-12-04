@@ -23,8 +23,14 @@
                     @if ($a->responsibleHodLabel())
                         <p class="text-[12px] text-slate-500 mt-1"><i class="fa-solid fa-user-tie mr-1"></i>Head of Department: {{ $a->responsibleHodLabel() }}@if ($a->isPreparedOnBehalf()) · prepared on their behalf by {{ $a->creator?->name }}@endif</p>
                     @endif
-                    @if ($note = $a->reviewNotes->first())
+                    @if ($note = $a->currentReviewNotes()->first())
                         <p class="text-[12px] text-slate-600 mt-1 border-l-2 border-sky-300 pl-2.5"><span class="font-semibold">{{ $note->user?->name }}:</span> {{ $note->body }}@if ($note->recommendation) <x-ui.badge :classes="$note->recommendation->badgeClasses()">{{ $note->recommendation->label() }}</x-ui.badge>@endif</p>
+                    @endif
+                    @if (! $note && ($return = $a->lastReturn()))
+                        <p class="text-[12px] text-orange-700 mt-1 border-l-2 border-orange-300 pl-2.5"><span class="font-semibold">Returned earlier{{ $return->actor_name ? ' by '.$return->actor_name : '' }}:</span> {{ $return->reason }} No recommendation has been given since it came back.</p>
+                    @endif
+                    @if (($twins = $a->possibleDuplicates())->isNotEmpty())
+                        <p class="text-[12px] text-red-700 mt-1 border-l-2 border-red-300 pl-2.5"><i class="fa-solid fa-clone mr-1"></i><span class="font-semibold">Possible duplicate:</span> the same title and dates are on {{ $twins->map(fn ($t) => $t->reference.' ('.$t->status->label().')')->implode(', ') }}. Decide which one stands before approving.</p>
                     @endif
                     @if ($item['returnedAmendment'])
                         <p class="text-[12px] text-orange-700 mt-1"><i class="fa-solid fa-circle-info mr-1"></i>{{ $item['returnedAmendment']->summary }}. Reason: {{ $item['returnedAmendment']->reason }}</p>

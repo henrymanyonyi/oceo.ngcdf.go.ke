@@ -154,12 +154,13 @@ class Signing
         return $mobile;
     }
 
-    /** Checks the password and the code. The challenge is then good for one signing only. */
-    public function confirm(User $user, Activity $activity, SigningAction $action, string $password, string $code): void
+    /**
+     * Checks the one-time code sent to the officer's own email and mobile (4 Dec 2026: the password is no longer asked
+     * for; the code alone confirms it is them). The challenge is then good for one signing only.
+     */
+    public function confirm(User $user, Activity $activity, SigningAction $action, string $code): void
     {
-        $passwordRight = Hash::check($password, (string) $user->getAuthPassword());
-
-        $result = DB::transaction(function () use ($user, $activity, $action, $code, $passwordRight) {
+        $result = DB::transaction(function () use ($user, $activity, $action, $code) {
             $challenge = $this->openChallenge($user, $activity, $action, lock: true);
             if (! $challenge || $challenge->expires_at->isPast()) {
                 return 'The code has expired or was not asked for. Ask for a new one.';
@@ -167,11 +168,11 @@ class Signing
             if ($challenge->attempts >= self::CODE_ATTEMPTS) {
                 return 'Too many wrong attempts. Ask for a new code.';
             }
-            if (! $passwordRight || ! hash_equals($challenge->code_hash, $this->codeHash($challenge, trim($code)))) {
+            if (! hash_equals($challenge->code_hash, $this->codeHash($challenge, trim($code)))) {
                 // Counted (and committed) even though the attempt fails, so guessing runs out.
                 $challenge->forceFill(['attempts' => $challenge->attempts + 1])->save();
 
-                return $passwordRight ? 'The code is not right.' : 'The password is not right.';
+                return 'The code is not right.';
             }
 
             $challenge->forceFill(['verified_at' => now()])->save();
@@ -196,9 +197,9 @@ class Signing
         if ($this->stepUpRequired()) {
             $challenge = $this->openChallenge($user, $activity, $action, lock: true);
             if (! $challenge || ! $challenge->verified_at || $challenge->expires_at->isPast()) {
-                $this->accessLog->log('signing_failed', $activity, ['action' => $action->value, 'reason' => 'Not confirmed with password and code']);
+                $this->accessLog->log('signing_failed', $activity, ['action' => $action->value, 'reason' => 'Not confirmed with the code']);
 
-                throw new AuthorizationException('Confirm with your password and the code sent to you before you '.$action->verb().' this memo.');
+                throw new AuthorizationException('Confirm with the code sent to you before you '.$action->verb().' this memo.');
             }
             $challenge->forceFill(['consumed_at' => now()])->save();
 
@@ -219,7 +220,7 @@ class Signing
             'user_signature_id' => $this->signatures->activeFor($user)?->id,
             'content_hash' => $this->fingerprint($activity),
             'verification_code' => $this->newVerificationCode(),
-            'auth_method' => $challenge ? 'password_and_code' : 'session',
+            'auth_method' => $challenge ? 'code' : 'session',
             'signing_challenge_id' => $challenge?->id,
             'ip_address' => request()?->ip(),
             'user_agent' => mb_substr((string) request()?->userAgent(), 0, 500) ?: null,

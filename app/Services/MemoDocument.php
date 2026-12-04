@@ -88,6 +88,11 @@ class MemoDocument
             }
         }
 
+        $twins = $activity->possibleDuplicates();
+        if ($twins->isNotEmpty()) {
+            $add('The same title and dates are already on '.$twins->map(fn (Activity $a) => ($a->memoReference() ?? $a->reference).' ('.$a->status->label().')')->implode(', ').'. Correct that memo instead of submitting a second one for the same activity.', false);
+        }
+
         // The request for approval is the department's to write (5 November 2026); older drafts must add it before submitting.
         if ($activity->isDepartmentOriginated() && blank(trim((string) $activity->approval_request))) {
             $add('Write the request for approval (the closing section of the memo).', true);
@@ -101,9 +106,10 @@ class MemoDocument
             $add('Add the venue or location.', true);
         }
 
+        // The team may be officers, a group by number or external participants (a memo whose team is wholly external is valid).
         $staff = $activity->participants->where('is_external', false);
-        if ($staff->isEmpty()) {
-            $add('Add at least one officer to the team.', true);
+        if ($activity->participants->isEmpty()) {
+            $add('Add at least one participant to the team.', true);
         }
 
         foreach ($this->checks->conflictsFor($activity) as $participantId => $clash) {
@@ -495,7 +501,9 @@ class MemoDocument
                 default => $this->signing->latest($activity, $block['action'], $hash)
                     ?? (isset($block['fallback']) ? $this->signing->latest($activity, $block['fallback'], $hash) : null),
             };
-            if (! $signed) {
+            // A memo being amended after a return: the earlier signing is superseded and the memo reads unsigned until
+            // it is signed again on resubmission (the new signing then replaces it), so no "earlier version" note is printed.
+            if (! $signed || (! $signed['valid'] && in_array($activity->status, [ActivityStatus::Draft, ActivityStatus::ReturnedToPreparer, ActivityStatus::ReturnedToHod, ActivityStatus::Returned], true))) {
                 return $block + ['signed' => null];
             }
 

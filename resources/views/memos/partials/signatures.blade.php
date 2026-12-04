@@ -27,7 +27,7 @@
         @endif
         @if ($s['signed'] ?? null)
             @if ($s['signed']['valid'])
-                <div style="font-size: 7.5pt; color: #444; margin-top: 1pt;">Digitally signed in OCEO on {{ $s['signed']['at']->format('d/m/Y \a\t H:i') }} after {{ ($s['signed']['by_code'] ?? false) ? 'a code sent to the officer' : 'password and code confirmation' }}. Verification code {{ $s['signed']['code'] }}.</div>
+                <div style="font-size: 7.5pt; color: #444; margin-top: 1pt;">Digitally signed in OCEO on {{ $s['signed']['at']->format('d/m/Y \a\t H:i') }} after {{ ($s['signed']['by_code'] ?? false) ? 'a code sent to the officer' : 'confirmation with a code sent to the officer' }}. Verification code {{ $s['signed']['code'] }}.</div>
             @else
                 <div style="font-size: 7.5pt; color: #a00; margin-top: 1pt;">Signed on {{ $s['signed']['at']->format('d/m/Y \a\t H:i') }} for an earlier version of this memo (code {{ $s['signed']['code'] }}). The memo has changed since, so that signature does not apply to this version.</div>
             @endif
