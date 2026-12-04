@@ -103,7 +103,7 @@ function signed(User $user, Activity $activity, SigningAction $action, Closure $
         activeSignature($user);
     }
 
-    app(Signing::class)->confirm($user, $activity, $action, 'password', signingCode($user, $activity, $action));
+    app(Signing::class)->confirm($user, $activity, $action, signingCode($user, $activity, $action));
 
     return $step();
 }
@@ -179,7 +179,7 @@ describe('signing a memo', function () {
 
         expect(SigningEvent::query()->where('activity_id', $memo->id)->orderBy('id')->pluck('action')->map->value->all())->toBe(['prepared', 'reviewed', 'approved'])
             ->and(SigningEvent::query()->where('action', 'approved')->sole())
-            ->user_id->toBe($this->ceo->id)->auth_method->toBe('password_and_code')->user_signature_id->not->toBeNull();
+            ->user_id->toBe($this->ceo->id)->auth_method->toBe('code')->user_signature_id->not->toBeNull();
 
         $blocks = collect(app(MemoDocument::class)->data($memo->fresh())['signatures'])->keyBy('label');
         expect($blocks['Prepared by']['signed'])->valid->toBeTrue()->image->toStartWith('data:image/png;base64,')
@@ -194,7 +194,7 @@ describe('signing a memo', function () {
 
     it('refuses to authorise a memo for an officer with no signature, even with the right password and code', function () {
         $memo = departmentMemo($this->hod);
-        $this->signing->confirm($this->hod, $memo, SigningAction::Prepared, 'password', signingCode($this->hod, $memo, SigningAction::Prepared));
+        $this->signing->confirm($this->hod, $memo, SigningAction::Prepared, signingCode($this->hod, $memo, SigningAction::Prepared));
 
         expect(fn () => $this->lifecycle->submitForReview($memo, $this->hod))->toThrow(AuthorizationException::class, 'Draw your signature')
             ->and($memo->fresh()->status)->toBe(ActivityStatus::Draft);
@@ -206,11 +206,11 @@ describe('signing a memo', function () {
 
         Livewire::actingAs($this->hod)->test(MemoShow::class, ['activity' => $memo])
             ->call('openSubmit')
-            ->set('signPassword', 'password')->set('signCode', $code)
+            ->set('signCode', $code)
             ->call('submit')->assertHasErrors(['signDrawing'])
-            ->set('signDrawing', drawnSignature('blank'))->set('signPassword', 'password')
+            ->set('signDrawing', drawnSignature('blank'))
             ->call('submit')->assertHasErrors(['signDrawing'])
-            ->set('signDrawing', drawnSignature())->set('signPassword', 'password')
+            ->set('signDrawing', drawnSignature())
             ->call('submit')->assertHasNoErrors();
 
         $signature = $this->registry->activeFor($this->hod);
@@ -274,7 +274,7 @@ describe('security', function () {
         $memo = departmentMemo($this->hod);
         signed($this->hod, $memo, SigningAction::Prepared, fn () => $this->lifecycle->submitDirectToCeo($memo, $this->hod));
         // Hand-made challenge for the CEO's action, confirmed by the CEO: it still cannot be used by anyone else.
-        $this->signing->confirm($this->ceo, $memo, SigningAction::Approved, 'password', signingCode($this->ceo, $memo, SigningAction::Approved));
+        $this->signing->confirm($this->ceo, $memo, SigningAction::Approved, signingCode($this->ceo, $memo, SigningAction::Approved));
 
         foreach ([$this->cos, $this->acos, $this->hod] as $other) {
             expect(fn () => $this->lifecycle->decide($memo->fresh(), DecisionType::Approved, null, $other))->toThrow(AuthorizationException::class);
@@ -291,7 +291,7 @@ describe('security', function () {
         $memo = departmentMemo($this->hod);
 
         expect(fn () => $this->lifecycle->submitForReview($memo, $this->hod))->toThrow(AuthorizationException::class);
-        Livewire::actingAs($this->hod)->test(MemoShow::class, ['activity' => $memo])->call('openSubmit')->call('submit')->assertHasErrors(['signPassword', 'signCode']);
+        Livewire::actingAs($this->hod)->test(MemoShow::class, ['activity' => $memo])->call('openSubmit')->call('submit')->assertHasErrors(['signCode']);
 
         expect($memo->fresh())->status->toBe(ActivityStatus::Draft)->memo_number->toBeNull()
             ->and(SigningEvent::query()->count())->toBe(0);
@@ -319,18 +319,18 @@ describe('security', function () {
         activeSignature($this->hod);
 
         $code = signingCode($this->hod, $memo, SigningAction::Prepared);
-        expect(fn () => $this->signing->confirm($this->hod, $other, SigningAction::Prepared, 'password', $code))->toThrow(ActivityWorkflowException::class);
+        expect(fn () => $this->signing->confirm($this->hod, $other, SigningAction::Prepared, $code))->toThrow(ActivityWorkflowException::class);
 
-        $this->signing->confirm($this->hod, $memo, SigningAction::Prepared, 'password', $code);
+        $this->signing->confirm($this->hod, $memo, SigningAction::Prepared, $code);
         $this->lifecycle->submitForReview($memo, $this->hod);
 
         // Used once; the same code and the spent confirmation open nothing more.
-        expect(fn () => $this->signing->confirm($this->hod, $memo, SigningAction::Prepared, 'password', $code))->toThrow(ActivityWorkflowException::class);
+        expect(fn () => $this->signing->confirm($this->hod, $memo, SigningAction::Prepared, $code))->toThrow(ActivityWorkflowException::class);
 
         $code = signingCode($this->hod, $other, SigningAction::Prepared);
-        expect(fn () => $this->signing->confirm($this->hod, $other, SigningAction::Prepared, 'wrong-password', $code))->toThrow(ActivityWorkflowException::class, 'password');
+        expect(fn () => $this->signing->confirm($this->hod, $other, SigningAction::Prepared, $code === '000000' ? '111111' : '000000'))->toThrow(ActivityWorkflowException::class, 'not right');
         $this->travel(11)->minutes();
-        expect(fn () => $this->signing->confirm($this->hod, $other, SigningAction::Prepared, 'password', $code))->toThrow(ActivityWorkflowException::class, 'expired');
+        expect(fn () => $this->signing->confirm($this->hod, $other, SigningAction::Prepared, $code))->toThrow(ActivityWorkflowException::class, 'expired');
     });
 
     it('6: locks a code after five wrong attempts', function () {
@@ -338,12 +338,12 @@ describe('security', function () {
         $code = signingCode($this->hod, $memo, SigningAction::Prepared);
         foreach (range(1, 5) as $i) {
             try {
-                $this->signing->confirm($this->hod, $memo, SigningAction::Prepared, 'password', '000000');
+                $this->signing->confirm($this->hod, $memo, SigningAction::Prepared, '000000');
             } catch (ActivityWorkflowException) {
             }
         }
 
-        expect(fn () => $this->signing->confirm($this->hod, $memo, SigningAction::Prepared, 'password', $code))->toThrow(ActivityWorkflowException::class, 'Too many');
+        expect(fn () => $this->signing->confirm($this->hod, $memo, SigningAction::Prepared, $code))->toThrow(ActivityWorkflowException::class, 'Too many');
     });
 
     it('7: keeps the Assistant from forwarding a memo that is with the Chief of Staff', function () {
@@ -384,7 +384,7 @@ describe('pages', function () {
             ->and(collect(app(MemoDocument::class)->data($memo->fresh())['signatures'])->firstWhere('label', 'Prepared by')['signed']['image'])->toStartWith('data:image/png;base64,');
 
         $next = departmentMemo($this->hod);
-        $this->signing->confirm($this->hod, $next, SigningAction::Prepared, 'password', signingCode($this->hod, $next, SigningAction::Prepared));
+        $this->signing->confirm($this->hod, $next, SigningAction::Prepared, signingCode($this->hod, $next, SigningAction::Prepared));
         expect(fn () => $this->lifecycle->submitForReview($next, $this->hod))->toThrow(AuthorizationException::class, 'Draw your signature');
     });
 

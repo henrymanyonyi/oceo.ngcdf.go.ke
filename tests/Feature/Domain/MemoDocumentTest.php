@@ -79,7 +79,7 @@ it('lists what is missing without inventing it, and blocks submission only on wh
         'Write the request for approval (the closing section of the memo).',
         'Write the introduction and justification (section 1.0 of the memo).',
         'Add the venue or location.',
-        'Add at least one officer to the team.',
+        'Add at least one participant to the team.',
     ])->and($issues->where('blocking', false)->pluck('message')->implode(' '))
         ->toContain('Key risks to be mitigated (section 3.0) is empty.')
         ->toContain('No budget line is chosen')
@@ -196,4 +196,12 @@ it('charges the memo to the budget line chosen', function () {
     $this->editor->update($this->memo, ['budget_line_id' => $line->id], $this->hod);
 
     expect($this->memoDocument->data($this->memo->fresh())['request'])->toContain('charged under 2210300 · Domestic travel');
+});
+
+it('does not demand an officer when the team is wholly external participants', function () {
+    $memo = departmentMemo($this->hod);
+    $memo->participants()->delete();
+    $this->editor->addExternal($memo->fresh(), ['external_name' => 'Hon. Guest', 'rate_source' => null], ParticipantRole::Member, $this->hod);
+
+    expect(collect($this->memoDocument->blockingIssues($memo->fresh()))->implode(' '))->not->toContain('at least one');
 });

@@ -18,6 +18,7 @@ use App\Reports\Definitions\MemoWorkflow;
 use App\Services\ActivityEditor;
 use App\Services\ActivityLifecycle;
 use App\Services\AppSettings;
+use App\Services\MemoDocument;
 use App\Services\MemoTracker;
 use App\Support\Money;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -77,7 +78,7 @@ it('asks for the introduction, venue and team before a Head of Department can su
     $memo = $this->editor->create(['title' => 'Review', 'purpose' => 'Review', 'activity_category_id' => ActivityCategory::query()->value('id'), 'start_date' => today()->addDays(10)->toDateString(), 'days' => 1], $this->hod);
 
     expect(fn () => $this->lifecycle->submitForReview($memo, $this->hod))->toThrow(ActivityWorkflowException::class,
-        'Before submitting: Give the date the memo is issued. Write the request for approval (the closing section of the memo). Write the introduction and justification (section 1.0 of the memo). Add the venue or location. Add at least one officer to the team.');
+        'Before submitting: Give the date the memo is issued. Write the request for approval (the closing section of the memo). Write the introduction and justification (section 1.0 of the memo). Add the venue or location. Add at least one participant to the team.');
 
     // The reference is given automatically on submission (November 2026); the Head gives only the date.
     $this->editor->update($memo, ['issued_on' => today()->toDateString()], $this->hod);
@@ -376,4 +377,26 @@ it('flags a memo pending beyond the reminder period and alerts the reviewer dail
 
     expect(alertKinds($this->acos))->toBe(['memo_pending'])
         ->and(app(MemoTracker::class)->summary(Activity::query())['pending_too_long'])->toBe(1);
+});
+
+it('does not show a recommendation given before a return as the current one in the decision queue', function () {
+    $hod = headOfDepartment(Department::query()->where('name', 'ICT')->firstOrFail());
+    $memo = departmentMemo($hod);
+    $lifecycle = app(ActivityLifecycle::class);
+    $lifecycle->submitForReview($memo, $hod, ReviewOffice::AssistantChiefOfStaff);
+    $lifecycle->forward($memo->fresh(), assistant(), ReviewRecommendation::Approve, 'Reviewed and cleared for approval');
+    sleep(1);
+    $lifecycle->decide($memo->fresh(), DecisionType::Returned, 'Revise the budget.', ceo());
+
+    $fresh = $memo->fresh(['reviewNotes', 'statusHistory']);
+    expect($fresh->reviewNotes)->toHaveCount(1)->and($fresh->currentReviewNotes())->toHaveCount(0)->and($fresh->lastReturn()->reason)->toContain('Revise the budget.');
+});
+
+it('warns when another live memo of the department has the same title and dates', function () {
+    $hod = headOfDepartment(Department::query()->where('name', 'ICT')->firstOrFail());
+    $first = departmentMemo($hod);
+    $second = departmentMemo($hod, ['title' => $first->title, 'start_date' => $first->start_date->toDateString(), 'end_date' => $first->end_date->toDateString()]);
+
+    expect($second->possibleDuplicates()->pluck('id')->all())->toBe([$first->id])
+        ->and(collect(app(MemoDocument::class)->issues($second->fresh()))->where('blocking', false)->pluck('message')->implode(' '))->toContain('Correct that memo instead');
 });

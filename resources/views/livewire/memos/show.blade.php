@@ -138,8 +138,8 @@
         @if ($budget)
             <x-memo.budget-position :position="$budget" class="mt-5 pt-5 border-t border-slate-100" />
         @endif
-        @if ($editable && $a->staff_count === 0)
-            <p class="text-[12px] text-amber-700 mt-3"><i class="fa-solid fa-circle-info mr-1"></i>Add the officers taking part. The CEO needs at least one officer on the team.</p>
+        @if ($editable && $a->participants->isEmpty())
+            <p class="text-[12px] text-amber-700 mt-3"><i class="fa-solid fa-circle-info mr-1"></i>Add the people taking part. The CEO needs at least one participant on the team.</p>
         @endif
     </x-ui.card>
 
