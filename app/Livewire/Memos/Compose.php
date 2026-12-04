@@ -139,6 +139,15 @@ class Compose extends Component
 
     // ── Step 6: attachments ────────────────────────────────────────────
 
+    public function removeDocument(int $id, ActivityEditor $editor): void
+    {
+        $document = $this->activity->documents()->findOrFail($id);
+
+        if ($this->attempt(fn () => $editor->removeDocument($document, Auth::user()), 'Attachment removed.')) {
+            $this->activity->unsetRelation('documents');
+        }
+    }
+
     public function uploadDocument(ActivityEditor $editor, DocumentStore $store): void
     {
         $this->validate(['document' => ['required', 'file', 'mimes:pdf,doc,docx,xls,xlsx,jpg,jpeg,png', 'max:'.config('activities.max_document_kb')]], [], ['document' => 'document']);

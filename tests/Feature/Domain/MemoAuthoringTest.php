@@ -7,17 +7,20 @@ use App\Livewire\Memos\Show as MemoPage;
 use App\Livewire\Memos\Team;
 use App\Livewire\StaffList;
 use App\Models\Activity;
+use App\Models\ActivityDocument;
 use App\Models\Department;
 use App\Models\Staff;
 use App\Models\User;
 use App\Services\ActivityEditor;
 use App\Services\ActivityLifecycle;
 use App\Services\AppSettings;
+use App\Services\DocumentStore;
 use App\Services\MemoDocument;
 use App\Services\StaffRecords;
 use App\Support\FileName;
 use App\Support\RichText;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 
@@ -308,4 +311,23 @@ it('does not autosave a memo that is no longer a draft, or one someone else chan
 
     $page->set('notes', 'Mine')->call('autosave');
     expect($memo->fresh()->notes)->toBe('Saved elsewhere');
+});
+
+it('lets a Head remove a wrong attachment before submitting, keeps the file, and refuses once the memo is under review', function () {
+    Storage::fake('local');
+    $hod = headOfDepartment($this->ict);
+    $memo = departmentMemo($hod);
+    $store = app(DocumentStore::class);
+    $wrong = $store->store($memo, UploadedFile::fake()->create('wrong.pdf', 10, 'application/pdf'), 'other', $hod);
+    $right = $store->store($memo, UploadedFile::fake()->create('invitation.pdf', 10, 'application/pdf'), 'other', $hod);
+
+    Livewire::actingAs($hod)->test(MemoPage::class, ['activity' => $memo])->assertSee('wrong.pdf')
+        ->call('removeDocument', $wrong->id)->assertHasNoErrors()->assertDontSee('wrong.pdf')->assertSee('invitation.pdf');
+
+    expect($memo->fresh()->documents->pluck('id')->all())->toContain($right->id)->not->toContain($wrong->id)
+        ->and(ActivityDocument::withTrashed()->find($wrong->id)->trashed())->toBeTrue()
+        ->and(Storage::disk('local')->exists($wrong->path))->toBeTrue();
+
+    app(ActivityLifecycle::class)->submitForReview($memo->fresh(), $hod);
+    expect(fn () => app(ActivityEditor::class)->removeDocument($right->fresh(), $hod))->toThrow(ActivityWorkflowException::class);
 });

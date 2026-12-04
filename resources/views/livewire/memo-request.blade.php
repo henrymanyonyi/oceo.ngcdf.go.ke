@@ -262,7 +262,7 @@
                             <x-ui.card title="Supporting documents" icon="fa-paperclip" :count="$memo->documents->count()" class="lg:col-span-2" padded>
                                 <div class="space-y-1.5 mb-3">
                                     @forelse ($memo->documents as $d)
-                                        <p class="flex items-center gap-2 px-3 py-2 border border-slate-100 rounded-lg text-[13px] text-slate-700"><i class="fa-solid fa-file text-emerald-600"></i><span class="truncate">{{ $d->original_name }}</span></p>
+                                        <p class="flex items-center gap-2 px-3 py-2 border border-slate-100 rounded-lg text-[13px] text-slate-700" wire:key="doc-{{ $d->id }}"><i class="fa-solid fa-file text-emerald-600"></i><span class="truncate flex-1">{{ $d->original_name }}</span>@if ($d->submission_link_id)<button type="button" wire:click="removeDocument({{ $d->id }})" wire:loading.attr="disabled" wire:target="removeDocument" class="{{ Ui::BTN_ICON_DANGER }}" title="Remove this attachment" aria-label="Remove {{ $d->original_name }}"><i class="fa-solid fa-trash text-xs"></i></button>@endif</p>
                                     @empty
                                         <p class="text-[12px] text-slate-400">Optional, for example an invitation letter.</p>
                                     @endforelse
