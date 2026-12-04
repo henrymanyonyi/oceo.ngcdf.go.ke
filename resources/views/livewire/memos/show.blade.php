@@ -172,10 +172,11 @@
         <x-ui.card title="Documents" icon="fa-paperclip" :count="$a->documents->count()" padded>
             <div class="space-y-1.5">
                 @forelse ($a->documents as $d)
-                    <a href="{{ route('documents.show', $d) }}" class="flex items-center gap-2 px-3 py-2 border border-slate-100 rounded-lg hover:bg-slate-50 text-[13px] text-slate-700" wire:key="doc-{{ $d->id }}">
-                        <i class="fa-solid fa-file text-emerald-600"></i><span class="truncate flex-1">{{ $d->original_name }}</span>
-                        <span class="text-[10px] text-slate-400 uppercase">{{ $d->kind === 'memo' ? 'Signed memo' : 'Supporting' }}</span>
-                    </a>
+                    <div class="flex items-center gap-2 px-3 py-2 border border-slate-100 rounded-lg text-[13px] text-slate-700" wire:key="doc-{{ $d->id }}">
+                        <a href="{{ route('documents.show', $d) }}" class="flex items-center gap-2 flex-1 min-w-0 hover:text-emerald-700"><i class="fa-solid fa-file text-emerald-600"></i><span class="truncate flex-1">{{ $d->original_name }}</span>
+                        <span class="text-[10px] text-slate-400 uppercase">{{ $d->kind === 'memo' ? 'Signed memo' : 'Supporting' }}</span></a>
+                        @if ($editable && in_array($d->kind, ['memo', 'other', 'participant_list'], true))<button type="button" wire:click="removeDocument({{ $d->id }})" wire:loading.attr="disabled" wire:target="removeDocument" class="{{ Ui::BTN_ICON_DANGER }}" title="Remove this attachment" aria-label="Remove {{ $d->original_name }}"><i class="fa-solid fa-trash text-xs"></i></button>@endif
+                    </div>
                 @empty
                     <p class="text-[13px] text-slate-400">No documents yet.</p>
                 @endforelse

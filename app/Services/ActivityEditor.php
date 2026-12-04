@@ -11,6 +11,7 @@ use App\Exceptions\ActivityWorkflowException;
 use App\Models\Activity;
 use App\Models\ActivityAmendment;
 use App\Models\ActivityCost;
+use App\Models\ActivityDocument;
 use App\Models\ActivityLocation;
 use App\Models\ActivityParticipant;
 use App\Models\BudgetLine;
@@ -221,6 +222,25 @@ class ActivityEditor
         $this->dsa->recalculate($activity);
 
         return $location;
+    }
+
+    /** Statuses in which a memo's attachments may still be removed: before it goes for review, and after a return. */
+    private const ATTACHMENTS_OPEN = [ActivityStatus::Draft, ActivityStatus::WithHod, ActivityStatus::ReturnedToPreparer, ActivityStatus::ReturnedToHod, ActivityStatus::Returned];
+
+    /**
+     * Removes a wrong attachment (4 Dec 2026). Soft: the record and the encrypted file are kept; it no longer
+     * shows on the memo. Only the signed memo and supporting documents, and only before the memo is under review.
+     */
+    public function removeDocument(ActivityDocument $document, User $user): void
+    {
+        $activity = $document->loadMissing('activity')->activity;
+        $this->authorizeDetails($activity, $user);
+
+        if (! in_array($activity->status, self::ATTACHMENTS_OPEN, true) || ! in_array($document->kind, [ActivityDocument::KIND_MEMO, ActivityDocument::KIND_OTHER, ActivityDocument::KIND_PARTICIPANT_LIST], true)) {
+            throw new ActivityWorkflowException('This attachment can no longer be removed: the memo is already with the reviewers.');
+        }
+
+        $document->delete();
     }
 
     public function removeLocation(ActivityLocation $location, User $user): void

@@ -392,6 +392,14 @@ class DelegatedMemos
         AuditLogger::actingAs($link->recipient_name, fn () => $this->documents->store($memo, $file, ActivityDocument::KIND_OTHER, link: $link));
     }
 
+    /** The officer removes a wrong attachment they added themselves, while the memo is with them. */
+    public function removeAttachment(SubmissionLink $link, int $documentId): void
+    {
+        $memo = $this->editableMemo($link);
+        $document = $memo->documents()->where('submission_link_id', $link->id)->findOrFail($documentId);
+        AuditLogger::actingAs($link->recipient_name, fn () => $document->delete());
+    }
+
     /**
      * Submits the memo to the Head of Department; the link no longer opens it for editing.
      *

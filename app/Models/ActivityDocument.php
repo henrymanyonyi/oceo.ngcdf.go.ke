@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Models\Concerns\Auditable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 /**
  * A file attached to an activity. Stored encrypted on the private disk (CF-08)
@@ -13,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class ActivityDocument extends Model
 {
     use Auditable;
+    use SoftDeletes;
 
     public const KIND_MEMO = 'memo';
 

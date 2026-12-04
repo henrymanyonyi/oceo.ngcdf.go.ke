@@ -528,6 +528,11 @@ class MemoRequest extends Component
         $this->act(fn () => $memos->removeCost($this->link(), $id), 'Cost line removed.');
     }
 
+    public function removeDocument(DelegatedMemos $memos, int $id): void
+    {
+        $this->act(fn () => $memos->removeAttachment($this->link(), $id), 'Attachment removed.', 'document');
+    }
+
     public function updatedDocument(DelegatedMemos $memos): void
     {
         $this->validate(['document' => ['required', 'file', 'mimes:pdf,doc,docx,xls,xlsx,jpg,jpeg,png', 'max:'.config('activities.max_document_kb')]], [], ['document' => 'document']);
